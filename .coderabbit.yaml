@@ -3,6 +3,9 @@ reviews:
   # A labelled pull request merges once CodeRabbit approves its head and its checks are green.
   auto_approvals:
     enabled: true
+    # Without a threshold every actionable finding blocks approval, even a Trivial one the author has answered.
+    # Major and Critical findings still request changes; lower ones stay visible as advice.
+    min_blocking_severity: major
   auto_review:
     # Review again after each push, so a fix push gets a fresh verdict.
     auto_incremental_review: true
