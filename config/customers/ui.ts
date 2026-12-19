@@ -1,7 +1,8 @@
 import { l, view } from '@protobase/schema'
 import type { customers } from './data'
 
-// Setting and unlocking a PIN run functions of the app (protobase.ui.tsx): only they write the PIN's hash and counts.
+// Setting and unlocking a PIN run functions of the app: only they write the PIN's hash and counts. Setting one goes
+// through its handler in protobase.ui.tsx; unlocking one calls unlock-support-pin directly.
 const pinHelp = 'Six digits, which the customer keys or says when they call'
 
 export const customersView = view<typeof customers>('customers')
@@ -31,9 +32,10 @@ export const customersView = view<typeof customers>('customers')
 /** Managers also unlock a PIN that wrong PINs locked. */
 export const managerCustomersView = customersView.forRoles(['manager']).actions((a) => [
   a.action('setSupportPin', { label: 'Set support PIN', icon: 'key', inputs: (i) => [i.text('pin', { label: 'Support PIN', help: pinHelp, max: 6 })] }),
-  a.action('unlockSupportPin', {
+  a.flow('unlock_support_pin', {
     label: 'Unlock support PIN',
     icon: 'door-open',
     confirm: 'Let callers try this customer’s PIN again?',
+    steps: [{ call: 'unlock-support-pin', body: { customer: '{{id}}' } }],
   }),
 ])

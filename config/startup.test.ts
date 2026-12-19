@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { loadProjectAuth } from '@protobase/cli/auth'
 import { configExports, createAdmin } from '@protobase/server'
+import { projectFunctions } from '../tests/project-functions'
 import * as config from './index'
 
 // Protobase's own check that each example starts, run here against the pinned release through its public API: the
@@ -24,12 +25,15 @@ describe('the app', () => {
 
   it('passes the startup checks with its own sign-in', async () => {
     const auth = await loadProjectAuth(root)
-    const { resources, views, pages, userMenu, bottomBars, subscriptions } = configExports(config)
+    const { resources, views, pages, dialogs, userMenu, bottomBars, subscriptions } = configExports(config)
+    const functions = await projectFunctions()
     const build = () =>
       createAdmin({
         resources,
         views,
         pages,
+        dialogs,
+        functions,
         ...(userMenu && { userMenu }),
         bottomBars,
         subscriptions,

@@ -1,20 +1,14 @@
 import { ActionInputError, defineUi, type ActionContext } from '@protobase/ui'
 import type { Verification } from './functions/_shared/support-pin'
 
-// The app's own React code, each component in a file of its own, exported by the name its layouts declare.
-export { PhoneCallRoom } from './components/phone-call-room'
-
 // The app's own handlers of the actions its views name: each calls a function of the app, which checks the caller and
-// writes with rights of its own, so staff never write a call's customer or a PIN's hash themselves.
+// writes with rights of its own, so staff never write a call's customer or a PIN's hash themselves. They stay here
+// while a dialog's input cannot limit its length, as their inputs' `max` does before anything is sent.
 
 const keyOf = ({ record }: ActionContext) => Number(record?.id)
 
 const setSupportPin = async (context: ActionContext) => {
   await context.client.invoke('set-support-pin', { body: { customer: keyOf(context), pin: context.values?.pin } })
-}
-
-const unlockSupportPin = async (context: ActionContext) => {
-  await context.client.invoke('unlock-support-pin', { body: { customer: keyOf(context) } })
 }
 
 const verifyCaller = async (context: ActionContext) => {
@@ -26,4 +20,4 @@ const verifyCaller = async (context: ActionContext) => {
   throw new ActionInputError({ pin: `The customer number or PIN is wrong: ${tries} on this call` })
 }
 
-export default defineUi({ actions: { setSupportPin, unlockSupportPin, verifyCaller } })
+export default defineUi({ actions: { setSupportPin, verifyCaller } })
