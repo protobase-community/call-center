@@ -5,8 +5,8 @@ import pg from 'pg'
 import { configExports, createAdmin, type FunctionSource } from '@protobase/server'
 import * as config from '../config'
 import { roles } from '../config/roles'
-import { applyMigrations } from '../db/apply-migrations'
 import { connect, databaseUrl } from '../db/connection'
+import { migrate } from './migrate'
 
 // The app's API over a database of its own on the Postgres of DATABASE_URL: created with the project's migrations
 // applied, and dropped again by `close`. A request signs in as the role its `x-role` header names; `sql` and `db` write
@@ -39,7 +39,7 @@ export const startApp = async ({ functions = {} }: { functions?: Record<string, 
   await server.unsafe(`create database ${name}`)
 
   const sql = connect({ max: 1, database: name })
-  await applyMigrations(sql)
+  await migrate(databaseOf(name))
 
   const pool = new pg.Pool({ connectionString: databaseOf(name) })
   const db = new Kysely<any>({ dialect: new PostgresDialect({ pool }) })
