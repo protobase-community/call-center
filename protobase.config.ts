@@ -7,6 +7,7 @@ export default defineConfig(({ env }) => ({
   auth: {
     // No defaultRole on purpose: every account is created with an explicit role (`protobase users create --role`).
     roles: ['admin', 'agent', 'manager', 'phone_line'],
+    organizations: { enabled: false, default: { id: '1', name: 'Call center', slug: 'call-center' } },
   },
   // Every user works in tenant 1, which access rules can compare with an organization_id column.
   authenticate: { tenant: 1 },
