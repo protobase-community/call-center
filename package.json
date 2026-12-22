@@ -23,7 +23,7 @@
     "protobase": "protobase",
     "build": "protobase build",
     "serve": "protobase build && protobase serve dist",
-    "dev": "protobase dev"
+    "dev": "protobase dev --port 5173"
   },
   "dependencies": {
     "better-auth": "^1.7.12",
