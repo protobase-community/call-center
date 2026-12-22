@@ -5,6 +5,8 @@ name: starter
 services:
   postgres:
     image: postgres:18
+    # Live updates in `bun run dev` follow the database by logical replication.
+    command: postgres -c wal_level=logical
     ports:
       - '55432:5432'
     environment:
