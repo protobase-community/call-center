@@ -1,31 +1,18 @@
 import { randomBytes } from 'node:crypto'
-import { readdir } from 'node:fs/promises'
 import { Kysely, PostgresDialect } from 'kysely'
 import pg from 'pg'
 import { configExports, createAdmin, type FunctionSource } from '@protobase/server'
 import * as config from '../config'
 import { roles } from '../config/roles'
-import { applyMigrations } from '../db/apply-migrations'
 import { connect, databaseUrl } from '../db/connection'
+import { migrate } from './migrate'
+import { projectFunctions } from './project-functions'
 
 // The app's API over a database of its own on the Postgres of DATABASE_URL: created with the project's migrations
 // applied, and dropped again by `close`. A request signs in as the role its `x-role` header names; `sql` and `db` write
 // to the database directly, as the phone line does. It serves the project's functions, as `protobase build` finds them
 // in functions/, and those a test adds, without WebSockets, so a function that admits its caller to a call answers 426
 // once it has, and LiveKit is only named, never reached.
-
-const functionsDirectory = new URL('../functions/', import.meta.url)
-
-// `functions/<name>.ts` or `functions/<name>/index.ts`, leaving out shared code (`_`), dotfiles and tests.
-const projectFunctions = async () => {
-  const found = (await readdir(functionsDirectory, { withFileTypes: true }))
-    .filter((entry) => !/^[_.]/.test(entry.name) && (entry.isDirectory() || (entry.name.endsWith('.ts') && !/\.(test|spec|d)\.ts$/.test(entry.name))))
-    .map((entry) => (entry.isDirectory() ? [entry.name, `${entry.name}/index.ts`] : [entry.name.slice(0, -'.ts'.length), entry.name]))
-  const entries = await Promise.all(
-    found.map(async ([name, file]) => [name, (await import(new URL(file!, functionsDirectory).href)).default as FunctionSource]),
-  )
-  return Object.fromEntries(entries) as Record<string, FunctionSource>
-}
 
 const databaseOf = (name: string) => {
   const url = new URL(databaseUrl)
@@ -39,14 +26,15 @@ export const startApp = async ({ functions = {} }: { functions?: Record<string, 
   await server.unsafe(`create database ${name}`)
 
   const sql = connect({ max: 1, database: name })
-  await applyMigrations(sql)
+  await migrate(databaseOf(name))
 
   const pool = new pg.Pool({ connectionString: databaseOf(name) })
   const db = new Kysely<any>({ dialect: new PostgresDialect({ pool }) })
-  const { resources, views } = configExports(config)
+  const { resources, views, dialogs } = configExports(config)
   const admin = createAdmin({
     resources,
     views,
+    dialogs,
     db,
     functions: { ...(await projectFunctions()), ...functions },
     authenticate: (request) => {

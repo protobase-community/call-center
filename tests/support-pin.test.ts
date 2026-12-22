@@ -39,9 +39,14 @@ const insertCall = async () => {
 
 const verify = async (phoneCall: number, customerNumber: string, given: string) => {
   const response = await app.invoke('agent', 'verify-caller', { phone_call: phoneCall, customer_number: customerNumber, pin: given })
-  expect(response.status).toBe(200)
-  return response.json()
+  const answer = await response.json()
+  expect(response.status).toBe(answer.verified ? 200 : 422)
+  return answer
 }
+
+/** The refusal of a check that leaves the call `tries`, such as `2 more tries`. */
+const wrongWith = (tries: string) => ({ errors: { pin: `The customer number or PIN is wrong: ${tries} on this call` } })
+const noTriesLeft = { errors: { pin: 'This call cannot verify the caller anymore' } }
 
 const callOf = async (id: number) => (await app.sql`select customer_id, verified_at, pin_failures from public.phone_calls where id = ${id}`)[0]!
 const customerOf = async (id: number) =>
@@ -84,7 +89,7 @@ describe('verifying a caller', () => {
     const customer = await customerWithPin()
     const call = await insertCall()
 
-    expect(await verify(call, customer.number, wrongPin)).toEqual({ verified: false, triesLeft: 2 })
+    expect(await verify(call, customer.number, wrongPin)).toEqual(wrongWith('2 more tries'))
     expect(await callOf(call)).toMatchObject({ customer_id: null, verified_at: null, pin_failures: 1 })
     expect((await customerOf(customer.id)).pin_failures).toBe(1)
 
@@ -102,14 +107,14 @@ describe('verifying a caller', () => {
 
   it('answers a customer without a PIN as it answers a wrong PIN', async () => {
     const customer = await insertCustomer()
-    expect(await verify(await insertCall(), customer.number, '000000')).toEqual({ verified: false, triesLeft: 2 })
+    expect(await verify(await insertCall(), customer.number, '000000')).toEqual(wrongWith('2 more tries'))
   })
 
   it('refuses the fourth try on a call, even with the right PIN', async () => {
     const customer = await customerWithPin()
     const call = await insertCall()
-    for (const triesLeft of [2, 1, 0]) expect(await verify(call, customer.number, wrongPin)).toEqual({ verified: false, triesLeft })
-    expect(await verify(call, customer.number, pin)).toEqual({ verified: false, triesLeft: 0 })
+    for (const refusal of [wrongWith('2 more tries'), wrongWith('1 more try'), noTriesLeft]) expect(await verify(call, customer.number, wrongPin)).toEqual(refusal)
+    expect(await verify(call, customer.number, pin)).toEqual(noTriesLeft)
     expect(await callOf(call)).toMatchObject({ customer_id: null, pin_failures: 3 })
   })
 
@@ -123,7 +128,7 @@ describe('verifying a caller', () => {
 
     // The sixth try, from a new call with the right PIN.
     const third = await insertCall()
-    expect(await verify(third, customer.number, pin)).toEqual({ verified: false, triesLeft: 2 })
+    expect(await verify(third, customer.number, pin)).toEqual(wrongWith('2 more tries'))
     expect((await callOf(third)).customer_id).toBeNull()
 
     expect((await app.invoke('agent', 'unlock-support-pin', { customer: customer.id })).status).toBe(403)

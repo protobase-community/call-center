@@ -36,7 +36,7 @@ whose every request is signed by the [Standard Webhooks](https://www.standardweb
 | Route | Body | Answer |
 | --- | --- | --- |
 | `POST /calls` | `{ room_name, caller_number }` | 201 with the new incoming call, or 200 with the call the room already has |
-| `POST /calls/<id>/status` | `{ status }`: `waiting` or `ended` | 200 with the call; 409 when it has ended, or is active and asked to wait |
+| `POST /calls/<id>/status` | `{ status }`: `waiting`, `incoming` to leave the queue, or `ended` | 200 with the call; 409 when it has ended, or is active and asked to wait or leave the queue |
 | `POST /calls/<id>/verify` | `{ customer_number, pin }` | `{ result }`: `verified`, `not_verified` with `tries_left`, or `locked` |
 | `GET /calls/<id>/customer` | | `{ name, tickets }`: the verified customer's name and tickets not solved |
 | `POST /calls/<id>/tickets` | `{ subject, description }` | 201 with an open ticket of the verified customer, which the call is then about |
@@ -61,9 +61,8 @@ bun run dev                       # http://localhost:5173
 bun run test
 ```
 
-Set your own `PROTOBASE_SECRET` in `.env` (`openssl rand -base64 32`). `bun run db:down` stops the database. The
-calls' media goes through the phone stack's LiveKit server (see below), as the phone line's does: one server for both,
-as in production.
+Set your own `PROTOBASE_SECRET` in `.env` (`openssl rand -base64 32`). `bun run db:down` stops the database.
+The phone stack below supplies LiveKit for the app's calls.
 
 The phone line signs in with an ordinary account of the `phone_line` role and a password, and joins calls with its
 session cookie. Create it with the password on standard input:
@@ -92,9 +91,9 @@ A caller who asks for a person waits in the queue: the agent says it is finding 
 staff see it among the waiting calls, stops listening and plays hold music in the caller's own room, looped through
 LiveKit Agents' `BackgroundAudioPlayer`. Keys pressed meanwhile are ignored, unless PIN entry is on. The wait ends when
 a staff member joins the call (see the bridge below), when the caller hangs up, or after `MAX_WAIT_MINUTES` (5 when
-unset): then the music stops and the agent offers to open a ticket instead, or puts the caller back in the queue. The music is `phone/hold_music/hold-music.ogg`, self-made and
-public domain (CC0), see its README; `HOLD_MUSIC_FILE` names another file.
-<gap>A caller who takes a ticket after the longest wait stays waiting in the app because the phone line has no route that takes a call back from the queue.</gap>
+unset). After the longest wait, the music stops and the agent offers to open a ticket, which sets the call
+`incoming` again, or puts the caller back in the queue. The music is `phone/hold_music/hold-music.ogg`,
+self-made and public domain (CC0), see its README. `HOLD_MUSIC_FILE` names another file.
 
 ### The bridge
 
@@ -131,8 +130,7 @@ Neither the password nor the cookie goes into a log.
 trunk, write a trunk file with a long random password outside the repository and name it as `SIP_TRUNK_FILE` in
 `phone/.env`. The setup refuses a trunk without a digest username and password.
 
-Run it with [uv](https://docs.astral.sh/uv/) and Docker, beside the app's `bun run dev`. The phone stack's LiveKit
-server carries the app's calls too, so the app's `.env` names its key pair:
+Run it locally with [uv](https://docs.astral.sh/uv/) and Docker:
 
 ```sh
 cd phone
@@ -140,23 +138,19 @@ uv sync
 cp .env.example .env              # set OPENAI_API_KEY, and LIVEKIT_API_SECRET to `openssl rand -hex 32`
 ```
 
-- In `phone/.env`, set `CALL_CENTER_URL=http://localhost:5173/api/functions/phone-line`, `CALL_CENTER_SECRET` to a
-  new `whsec_` secret, and `PHONE_LINE_EMAIL` and `PHONE_LINE_PASSWORD` to the phone line's account.
-- In the app's `.env`, set `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` to the pair in `phone/.env`, and
-  `PHONE_LINE_SECRET` to the same `whsec_` secret, then restart `bun run dev`.
+In `phone/.env`, set `CALL_CENTER_URL=http://localhost:5173/api/functions/phone-line` and the phone line's email
+and password. Set `CALL_CENTER_SECRET` to the same `whsec_` secret as the app's `PHONE_LINE_SECRET`, and use the
+same LiveKit key and secret in both environment files. The agent and bridge use host networking to reach the app
+on loopback. With Docker Desktop, enable host networking.
 
 ```sh
-docker compose up --build         # LiveKit, LiveKit SIP, Redis, the trunk's setup, the agent and the bridge
+docker compose up --build         # LiveKit, LiveKit SIP, Redis, the trunk setup, the agent and the bridge
 tests/sip_call/run.sh             # SIPp calls: two refused, one the agent must greet and answer, one with a PIN,
                                   # one that asks for a person
-(cd .. && bunx playwright install chromium)  # once: the browser of the bridge test; on Linux, add
-                                  # --with-deps when its system libraries are missing
-tests/bridge_call/run.sh          # SIPp callers and a staff member in Chromium, through the app
+(cd .. && bunx playwright install chromium)  # once, for the bridge test
+tests/bridge_call/run.sh --scripted           # real SIP and browser calls with scripted assistant audio
 uv run pytest && uv run pyright && uv run ruff check src tests
 ```
-
-The agent and the bridge run on the host's network, so the app on port 5173 is on their loopback and the agent's
-plain http rule holds; they listen on loopback only. With Docker Desktop, turn on its host networking.
 
 The SIPp calls cost a few cents of model use. The first saves what the caller heard as
 `phone/sip-call-out/agent.wav`. The second keys a wrong, then the right PIN and asks for a ticket, against a stand-in
@@ -165,17 +159,11 @@ of the app's phone line that checks signatures as the app does and logs what it 
 a person and must hear the hold music without a pause from 12 to 27 seconds after its request, and see the stand-in set
 the call `waiting`; the agent's side is in `phone/sip-call-out/person-agent.wav`.
 
-`tests/bridge_call/run.sh` goes through the app itself: stop your own `bun run dev` first, since it starts its own
-on the database of the app's `.env`,
-with accounts and a phone line secret of its own, and the phone stack against it. A caller waits on hold until a staff
-member joins in Chromium through `@protobase/client/calls`, then each says a line, recorded on both sides: each side
-must hear the other's line and not its own, and neither the music nor the assistant. A second caller's staff member
-joins while the assistant talks, after an admin revoked the phone line's session, and leaves again, after which the
-assistant must speak. A third call runs the bridge on a wrong password: it must give up after one sign-in. Its
-output goes to a new private directory under `/tmp` (or `BRIDGE_CALL_OUT`), outside the project, since `bun run dev` restarts the calls' sockets on
-any change in it.
-
-Every published port listens on 127.0.0.1 only, and LiveKit runs on the key pair from `.env`, never in dev mode.
+The bridge test serves a built app on port 5173 and starts the phone stack. Stop your own app server first.
+It checks that the caller and staff each hear the other's line without hearing their own, that hold music stops
+when staff join, and that the bridge handles revoked sessions and a wrong password. Recordings and logs go to a
+private directory under `/tmp` by default, or to `BRIDGE_CALL_OUT`. Run without `--scripted` to exercise the
+voice model with a working key.
 
 <gap>A provider that delivers calls only to a registered phone cannot reach the agent because a SIP registration bridge is not implemented.</gap>
 
@@ -231,7 +219,7 @@ GitHub repository**. Protobase keeps the app in sync with the repository and dep
 `config/<name>/data.ts` and its screens in `config/<name>/ui.ts`, all exported from `config/index.ts`, and
 `protobase dev` and `protobase serve` serve the API and the app from them.
 
-- Tested with Protobase **0.66.6**, and CI runs against it. The app is bundled: the `@protobase/*` packages are dev
+- Tested with Protobase **0.158.0**, and CI runs against it. The app is bundled: the `@protobase/*` packages are dev
   dependencies in the caret range of that release, and dev, the build and the `db:*` scripts (`protobase run`) use the
   CLI's own copies, so a newer CLI within the range updates the app with no change to its files. `tsconfig.json`
   extends the `.protobase/tsconfig.json` that `protobase types` writes, so the editor types the CLI's copies too. To move a copy of your own outside the range, set the new range on each `@protobase/*` package, run `bun install`, then `bun run typecheck`,
