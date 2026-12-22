@@ -53,8 +53,8 @@ async def entrypoint(ctx: JobContext) -> None:
         await center.end_call(call_id)
 
     ctx.add_shutdown_callback(finish)
-    await dispatch_bridge(ctx.api, ctx.room.name, call_id)
-    if number == "1001":  # the hold scenario
+    await dispatch_bridge(ctx.api, ctx.room.name, call_id, ctx.room.local_participant.identity)
+    if number == os.environ["BRIDGE_TEST_HOLD_CALLER"]:
         # SIPp plays the request for a person at 8 seconds.
         await asyncio.sleep(11)
         if disconnected.is_set():

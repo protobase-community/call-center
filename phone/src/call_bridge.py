@@ -8,6 +8,7 @@ the call, which the agent follows, and leaves the call when the caller hangs up.
 """
 
 import asyncio
+import logging
 from collections.abc import Callable
 
 from aiortc import MediaStreamTrack
@@ -19,27 +20,33 @@ from call_audio import feed_member
 from keyed_tasks import KeyedTasks
 from mix_track import MixTrack
 from room_audio import feed_room_track, play_mix, room_source
-from staff_attribute import staff_attributes, staff_in
+from staff_attribute import STAFF_ACK, STAFF_ATTRIBUTE, staff_attributes, staff_in, staff_present
 
 TRACK_NAME = "protobase-call"
+MEDIA_TIMEOUT = 15.0
+STAFF_WRITE_TIMEOUT = 2.0
+STAFF_RETRY = 0.25
+logger = logging.getLogger(__name__)
 
 OpenCall = Callable[[str], CallClient]
 
 
 class CallBridge:
-    def __init__(self, room: rtc.Room, caller_identity: str) -> None:
+    def __init__(self, room: rtc.Room, caller_identity: str, assistant_identity: str) -> None:
         self._room = room
         self._caller_identity = caller_identity
+        self._assistant_identity = assistant_identity
         self._to_call = AudioMix()
         self._from_call = AudioMix()
+        self._to_call.muted = self._from_call.muted = True
         self._room_tracks = KeyedTasks()
         self._members = KeyedTasks()
         self._background = KeyedTasks()
-        # whether staff are in, as the room's attributes last said so, and as a write under way will
-        self._marked: bool | None = None
         self._marking: asyncio.Task[None] | None = None
         self._wanted: bool | None = None
-        self._writes = 0
+        self._confirmed_staff = False
+        self._ready = asyncio.Event()
+        self._staff_changed = asyncio.Event()
         self.hung_up = asyncio.Event()
 
     def open_call(self, url: str) -> OpenCall:
@@ -70,25 +77,45 @@ class CallBridge:
         playout = self._background.start("playout", play_mix(self._from_call, source))
         # the call's messages, the answer to the publish too, come in while it runs
         call = asyncio.create_task(client.run())
-        publishing = asyncio.create_task(client.publish(MixTrack(self._to_call)))
+        publishing = asyncio.create_task(self._publish(client))
         hung_up = asyncio.create_task(self.hung_up.wait())
+        handoff = asyncio.create_task(self._report_staff(client))
         first = asyncio.FIRST_COMPLETED
         try:
-            await asyncio.wait([call, publishing, hung_up, playout], return_when=first)
+            await asyncio.wait([call, publishing, hung_up, playout, handoff], return_when=first)
             if publishing.done() and not playout.done():
                 # raises when the call refused the bridge's audio
                 await publishing
-                await asyncio.wait([call, hung_up, playout], return_when=first)
+                await asyncio.wait([call, hung_up, playout, handoff], return_when=first)
+            if handoff.done():
+                await handoff
         finally:
-            for task in (publishing, hung_up, call):
+            for task in (publishing, hung_up, call, handoff):
                 task.cancel()
-            await asyncio.wait([publishing, hung_up, call])
+            await asyncio.wait([publishing, hung_up, call, handoff])
         if playout.done():
             # ends the bridge with the playout's failure; the caller stays with the assistant
             await playout
         if call.done() and not call.cancelled():
             # the call ended for the bridge: CallLeft says why
             await call
+
+    async def _publish(self, client: CallClient) -> None:
+        async with asyncio.timeout(MEDIA_TIMEOUT):
+            await client.publish(MixTrack(self._to_call))
+        await client.report_state("ready")
+        self._ready.set()
+
+    async def _report_staff(self, client: CallClient) -> None:
+        await self._ready.wait()
+        reported = False
+        while True:
+            active = self._confirmed_staff
+            if active != reported:
+                await client.report_state("staff" if active else "idle")
+                reported = active
+            await self._staff_changed.wait()
+            self._staff_changed.clear()
 
     async def close(self, client: CallClient | None) -> None:
         self._room.off("track_subscribed", self._on_subscribed)
@@ -134,15 +161,46 @@ class CallBridge:
         self._members.start(sid, feed_member(track, self._from_call, sid))
 
     def _on_members(self, members: list[str]) -> None:
-        """Marks staff presence in the room; a failed write is tried again on the next roster."""
+        """Stop the media handoff while the room's staff signal is out of date."""
         present = staff_in(members)
-        writing = self._marking is not None and not self._marking.done()
-        if (writing and self._wanted == present) or (not writing and self._marked == present):
+        if present == self._wanted:
             return
         self._wanted = present
-        self._writes += 1
-        self._marking = self._background.start(("staff", self._writes), self._mark(present))
+        self._to_call.muted = self._from_call.muted = True
+        if self._marking is None or self._marking.done():
+            self._background.stop("staff")
+            self._marking = self._background.start("staff", self._mark_staff())
 
-    async def _mark(self, present: bool) -> None:
-        await self._room.local_participant.set_attributes(staff_attributes(present))
-        self._marked = present
+    async def _mark_staff(self) -> None:
+        participant = self._room.local_participant
+        reported_failure = False
+        while (present := self._wanted) is not None:
+            attributes = staff_attributes(present)
+            value = attributes[STAFF_ATTRIBUTE]
+            try:
+                if staff_present(participant.attributes) != present:
+                    async with asyncio.timeout(STAFF_WRITE_TIMEOUT):
+                        await participant.set_attributes(attributes)
+            except Exception:
+                if not reported_failure:
+                    logger.warning("Could not write staff presence, will retry", exc_info=True)
+                    reported_failure = True
+            recorded = staff_present(participant.attributes) == present
+            try:
+                if self._wanted == present and (present or recorded):
+                    async with asyncio.timeout(STAFF_WRITE_TIMEOUT):
+                        acknowledged = await participant.perform_rpc(
+                            destination_identity=self._assistant_identity,
+                            method=STAFF_ACK,
+                            payload=value,
+                        )
+                    if recorded and acknowledged == value and self._wanted == present:
+                        self._confirmed_staff = present
+                        self._to_call.muted = self._from_call.muted = False
+                        self._staff_changed.set()
+                        return
+            except Exception:
+                if not reported_failure:
+                    logger.warning("Could not confirm staff presence, will retry", exc_info=True)
+                    reported_failure = True
+            await asyncio.sleep(STAFF_RETRY)

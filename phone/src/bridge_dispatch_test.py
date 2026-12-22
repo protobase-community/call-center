@@ -27,13 +27,13 @@ class _Api:
 async def test_a_failed_dispatch_leaves_the_call_with_the_assistant(
     error: Exception, caplog: pytest.LogCaptureFixture
 ):
-    await dispatch_bridge(_Api(error), "call-test", 7)  # type: ignore[arg-type]
+    await dispatch_bridge(_Api(error), "call-test", 7, "assistant")  # type: ignore[arg-type]
     assert "no bridge for phone call 7" in caplog.text
 
 
 async def test_another_failure_is_not_hidden():
     with pytest.raises(ValueError):
-        await dispatch_bridge(_Api(ValueError("bug")), "call-test", 7)  # type: ignore[arg-type]
+        await dispatch_bridge(_Api(ValueError("bug")), "call-test", 7, "assistant")  # type: ignore[arg-type]
 
 
 class _Stalled:
@@ -47,5 +47,6 @@ async def test_a_stalled_dispatch_gives_up_in_time(
     import bridge_dispatch
 
     monkeypatch.setattr(bridge_dispatch, "TIMEOUT", 0.05)
-    await dispatch_bridge(SimpleNamespace(agent_dispatch=_Stalled()), "call-test", 7)  # type: ignore[arg-type]
+    fake = SimpleNamespace(agent_dispatch=_Stalled())
+    await dispatch_bridge(fake, "call-test", 7, "assistant")  # type: ignore[arg-type]
     assert "no bridge for phone call 7" in caplog.text

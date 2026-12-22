@@ -25,6 +25,7 @@ def ask_for_person_tool(call_center: CallCenter, queue: HoldQueue) -> llm.Functi
             raise RuntimeError("The queue needs the call's record in the app")
         if queue.waiting:
             raise ToolError("The caller is waiting already")
+        joins_before = queue.staff_joins
         # set first: a request that fails may still have set the call waiting, and leaving the
         # queue is safe for a call that never waited
         context.userdata.queued = True
@@ -36,9 +37,15 @@ def ask_for_person_tool(call_center: CallCenter, queue: HoldQueue) -> llm.Functi
                 raise ToolError("A person has answered this call already") from error
             raise
         await context.wait_for_playout()
-        if not queue.start():
-            # staff joined meanwhile and have the caller
+        if queue.staff_present:
+            context.userdata.queued = False
             return ToolResult(tool_result(changed={"call": "answered"}), reply_required=False)
+        if queue.staff_joins != joins_before:
+            # Staff had the caller and handed them back while the tool was still running.
+            await call_center.leave_queue(call_id)
+            context.userdata.queued = False
+            return ToolResult(tool_result(changed={"call": "incoming"}), reply_required=False)
+        queue.start()
         return ToolResult(tool_result(changed={"call": "waiting"}), reply_required=False)
 
     return function_tool(ask_for_person, description=_DESCRIPTION)

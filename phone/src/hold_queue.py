@@ -40,6 +40,11 @@ class HoldQueue:
         self._timer: asyncio.TimerHandle | None = None
         # staff in the call: no wait starts, even one a tool asked for before they came
         self._staff = False
+        self.staff_joins = 0
+
+    @property
+    def staff_present(self) -> bool:
+        return self._staff
 
     @property
     def waiting(self) -> bool:
@@ -47,6 +52,8 @@ class HoldQueue:
 
     def staff_in(self, present: bool) -> None:
         """Staff joined, which ends any wait and holds off new ones, or the last one left."""
+        if present and not self._staff:
+            self.staff_joins += 1
         self._staff = present
         if present:
             self.end_wait()

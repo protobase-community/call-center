@@ -90,6 +90,12 @@ class CallClient:
             raise RuntimeError("Publishing needs the call joined first")
         await self._link.publish("microphone", track)
 
+    async def report_state(self, state: str) -> None:
+        """Report media readiness or staff handoff to the app that admitted the phone line."""
+        if self._socket is None:
+            raise RuntimeError("Reporting the bridge state needs the call joined first")
+        await self._socket.send(f"phone-line:{state}")
+
     async def run(self) -> None:
         """Takes the server's messages until the call ends for the member; raises `CallLeft`."""
         if self._socket is None:

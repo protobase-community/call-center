@@ -38,10 +38,10 @@ server = AgentServer(host="127.0.0.1", port=PORT, job_executor_type=JobExecutorT
 
 @server.rtc_session(agent_name=BRIDGE_NAME)
 async def entrypoint(ctx: JobContext) -> None:
-    call_id = bridged_call(ctx.job.metadata)
+    call_id, assistant = bridged_call(ctx.job.metadata)
     await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
     caller = await ctx.wait_for_participant(kind=rtc.ParticipantKind.PARTICIPANT_KIND_SIP)
-    bridge = CallBridge(ctx.room, caller.identity)
+    bridge = CallBridge(ctx.room, caller.identity, assistant)
     bridge.hear_room()
     open_call = bridge.open_call(f"{socket_origin}{SOCKET_PATH}{call_id}")
     client: CallClient | None = None

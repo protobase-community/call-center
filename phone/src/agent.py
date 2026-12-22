@@ -80,7 +80,7 @@ async def entrypoint(ctx: JobContext) -> None:
     call_ending = CallEnding(lambda: call_center.end_call(call_id))
     ctx.add_shutdown_callback(call_ending.wait)
     # joins the Protobase call on the record, so staff who join it hear the caller
-    await dispatch_bridge(ctx.api, ctx.room.name, call_id)
+    await dispatch_bridge(ctx.api, ctx.room.name, call_id, ctx.room.local_participant.identity)
 
     session = AgentSession(
         # the model's turn_detection stays unset, which lets the session switch it off for

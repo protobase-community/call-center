@@ -18,6 +18,7 @@ MAX_BUFFERED_FRAMES = 10
 class AudioMix:
     def __init__(self) -> None:
         self._buffers: dict[Hashable, bytearray] = {}
+        self.muted = False
 
     def add(self, source: Hashable) -> None:
         self._buffers[source] = bytearray()
@@ -43,4 +44,6 @@ class AudioMix:
             take = bytes(buffer[:size])
             del buffer[:size]
             mixed[: size // 2] += np.frombuffer(take, dtype=np.int16)
+        if self.muted:
+            return bytes(FRAME_BYTES)
         return np.clip(mixed, -32768, 32767).astype(np.int16).tobytes()

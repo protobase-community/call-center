@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 from staff_presence import StaffPresence
 
@@ -48,6 +49,10 @@ class _Room:
     def __init__(self, participants: list[object]) -> None:
         self.remote_participants = {str(i): p for i, p in enumerate(participants)}
         self.handlers: dict[str, object] = {}
+        self.rpc: dict[str, object] = {}
+        self.local_participant = SimpleNamespace(
+            register_rpc_method=self.rpc.__setitem__, unregister_rpc_method=self.rpc.pop
+        )
 
     def on(self, event: str, handler: object) -> None:
         self.handlers[event] = handler
@@ -57,21 +62,45 @@ class _Room:
 
 
 def test_staff_already_in_when_the_watch_begins_count():
-    from types import SimpleNamespace
-
     from livekit import rtc
 
     from staff_attribute import staff_attributes
     from staff_presence import watch_staff
 
     bridge = SimpleNamespace(
-        kind=rtc.ParticipantKind.PARTICIPANT_KIND_AGENT, attributes=staff_attributes(True)
+        kind=rtc.ParticipantKind.PARTICIPANT_KIND_AGENT,
+        identity="0",
+        attributes=staff_attributes(True),
     )
     caller = SimpleNamespace(kind=rtc.ParticipantKind.PARTICIPANT_KIND_SIP, attributes={})
     agent = _Agent()
     presence = agent.presence()
     stop = watch_staff(_Room([caller, bridge]), presence)  # type: ignore[arg-type]
     assert presence.present
+    stop()
+
+
+def test_bridge_can_mute_before_a_write_succeeds_but_cannot_resume_before_a_leave():
+    from livekit import rtc
+
+    from staff_attribute import STAFF_ACK, staff_attributes
+    from staff_presence import watch_staff
+
+    bridge = SimpleNamespace(
+        kind=rtc.ParticipantKind.PARTICIPANT_KIND_AGENT, identity="0", attributes={}
+    )
+    room = _Room([bridge])
+    presence = _Agent().presence()
+    stop = watch_staff(room, presence)  # type: ignore[arg-type]
+    acknowledge = room.rpc[STAFF_ACK]
+    assert callable(acknowledge)
+    assert acknowledge(SimpleNamespace(caller_identity="0", payload="true")) == "true"
+    assert presence.present
+    assert acknowledge(SimpleNamespace(caller_identity="0", payload="false")) == ""
+    assert presence.present
+    bridge.attributes = staff_attributes(False)
+    assert acknowledge(SimpleNamespace(caller_identity="0", payload="false")) == "false"
+    assert not presence.present
     stop()
 
 

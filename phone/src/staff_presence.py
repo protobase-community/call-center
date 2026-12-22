@@ -12,7 +12,7 @@ from collections.abc import Callable
 from livekit import rtc
 from livekit.agents import FunctionToolsExecutedEvent
 
-from staff_attribute import staff_present
+from staff_attribute import STAFF_ACK, STAFF_ATTRIBUTE, staff_present
 from tool_result import tool_result
 
 
@@ -57,25 +57,48 @@ def quiet_tool_replies(presence: StaffPresence) -> Callable[[FunctionToolsExecut
 
 def watch_staff(room: rtc.Room, presence: StaffPresence) -> Callable[[], None]:
     """Follows the bridge's attributes in the room; returns a function that stops."""
+    speaking_with_staff: set[str] = set()
 
-    def on_attributes(_: dict[str, str], participant: rtc.Participant) -> None:
-        if participant.kind != rtc.ParticipantKind.PARTICIPANT_KIND_AGENT:
-            return
-        present = staff_present(participant.attributes)
-        if present is not None:
-            presence.update(present)
+    def update(identity: str, present: bool) -> None:
+        if present:
+            speaking_with_staff.add(identity)
+        else:
+            speaking_with_staff.discard(identity)
+        presence.update(bool(speaking_with_staff))
+
+    def on_attributes(changed: dict[str, str], participant: rtc.Participant) -> None:
+        if (
+            participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_AGENT
+            and (present := staff_present(changed)) is not None
+        ):
+            update(participant.identity, present)
 
     def on_disconnected(participant: rtc.RemoteParticipant) -> None:
-        if staff_present(participant.attributes) is not None:
-            presence.update(False)
+        update(participant.identity, False)
 
+    def acknowledge(request: rtc.RpcInvocationData) -> str:
+        bridge = room.remote_participants.get(request.caller_identity)
+        if bridge is None or bridge.kind != rtc.ParticipantKind.PARTICIPANT_KIND_AGENT:
+            return ""
+        # A failed attribute write must not prevent a trusted room agent from asking us to mute.
+        if request.payload == "true":
+            update(bridge.identity, True)
+            return "true"
+        # Resuming requires the leave to be visible to the assistant too.
+        if request.payload == "false" and bridge.attributes.get(STAFF_ATTRIBUTE) == "false":
+            update(bridge.identity, False)
+            return "false"
+        return ""
+
+    room.local_participant.register_rpc_method(STAFF_ACK, acknowledge)
     room.on("participant_attributes_changed", on_attributes)
     room.on("participant_disconnected", on_disconnected)
     # staff may have joined before the watch began, such as while the session started
     for participant in room.remote_participants.values():
-        on_attributes({}, participant)
+        on_attributes(participant.attributes, participant)
 
     def stop() -> None:
+        room.local_participant.unregister_rpc_method(STAFF_ACK)
         room.off("participant_attributes_changed", on_attributes)
         room.off("participant_disconnected", on_disconnected)
 

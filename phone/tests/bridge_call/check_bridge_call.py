@@ -33,7 +33,7 @@ FRAME = 0.02
 # 16-bit RMS of a 20 ms frame that counts as sound, as tests/sip_call's checks take it
 LOUD_RMS = 300.0
 # where the caller's timeline puts its lines (run.sh passes the same seconds to bridge_call.sh)
-CALLER_LINES = {"hold": {"caller-line": 50.0}, "staff-first": {"person": 16.0, "caller-line": 30.0}}
+CALLER_LINES = {"hold": {"caller-line": 50.0}, "staff-first": {"person": 22.0, "caller-line": 30.0}}
 # how late a line may arrive on the other side: the network, jitter buffers and the bridge's mix
 MAX_DELAY = 1.5
 HEARD_SHARE = 0.5

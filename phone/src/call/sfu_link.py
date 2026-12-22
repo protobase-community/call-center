@@ -31,6 +31,12 @@ class SfuLink:
         self._settled.set()
         self._publishing: asyncio.Future | None = None
         self._pc.on("track", lambda track: self._match_tracks())
+        self._connected = asyncio.Event()
+
+        @self._pc.on("connectionstatechange")
+        def on_connection_state() -> None:
+            if self._pc.connectionState == "connected":
+                self._connected.set()
 
     async def receive(self, message: dict) -> None:
         kind = message["type"]
@@ -78,6 +84,7 @@ class SfuLink:
             self._publishing = None
         await self._request_offer()
         await self._settled.wait()
+        await self._connected.wait()
 
     async def close(self) -> None:
         await self._pc.close()

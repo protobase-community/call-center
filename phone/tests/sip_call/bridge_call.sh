@@ -2,17 +2,16 @@
 # Inside the sip-call container, for tests/bridge_call/run.sh: one recorded trunk call whose caller
 # says each line at its second and hangs up after <seconds>. Writes /out/<name>.pcap and the SIPp
 # logs. SIP_TARGET is LiveKit SIP's address, CAPTURE_INTERFACE the one tcpdump records on.
-# usage: bridge_call.sh <name> <seconds> [<second>:<clip.wav> ...]
+# usage: bridge_call.sh <name> <caller number> <seconds> [<second>:<clip.wav> ...]
 set -eu
 
 name=$1
-seconds=$2
-shift 2
+caller=$2
+seconds=$3
+shift 3
 target=${SIP_TARGET:-livekit:5060}
 interface=${CAPTURE_INTERFACE:-eth0}
 media_port=6000
-caller=1000
-if [ "$name" = hold ]; then caller=1001; fi
 username=$(python3 -c 'import json; print(json.load(open("inbound-trunk.json"))["auth_username"])')
 password=$(python3 -c 'import json; print(json.load(open("inbound-trunk.json"))["auth_password"])')
 

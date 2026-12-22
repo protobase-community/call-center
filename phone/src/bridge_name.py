@@ -9,12 +9,16 @@ import json
 BRIDGE_NAME = "call-center-bridge"
 
 
-def bridge_metadata(call_id: int) -> str:
-    return json.dumps({"call_id": call_id})
+def bridge_metadata(call_id: int, assistant: str) -> str:
+    return json.dumps({"call_id": call_id, "assistant": assistant})
 
 
-def bridged_call(metadata: str) -> int:
-    call_id = json.loads(metadata).get("call_id")
+def bridged_call(metadata: str) -> tuple[int, str]:
+    data = json.loads(metadata)
+    call_id = data.get("call_id")
     if not isinstance(call_id, int):
         raise ValueError("The bridge's dispatch names no call id")
-    return call_id
+    assistant = data.get("assistant")
+    if not isinstance(assistant, str) or not assistant:
+        raise ValueError("The bridge's dispatch names no assistant")
+    return call_id, assistant

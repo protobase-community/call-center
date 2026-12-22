@@ -4,6 +4,7 @@ the caller's room, `call_center.staff`, "true" while anyone but the caller is in
 from collections.abc import Mapping
 
 STAFF_ATTRIBUTE = "call_center.staff"
+STAFF_ACK = "call_center.staff_ack"
 # the member the phone line's account joins as (the app's config/phone_calls/call-address.ts)
 CALLER_MEMBER = "caller"
 

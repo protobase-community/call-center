@@ -1,5 +1,5 @@
 /** @jsxImportSource @protobase/layout */
-import { Call, Show } from '@protobase/layout'
+import { Call, Show, Text } from '@protobase/layout'
 import { callerMember, phoneCallParam } from './call-address'
 
 /**
@@ -8,6 +8,8 @@ import { callerMember, phoneCallParam } from './call-address'
  */
 export const callRoom = (
   <Show when="status != 'ended'">
-    <Call function="phone-call" query={{ [phoneCallParam]: '{{id}}' }} names={{ [callerMember]: 'Caller' }} others="Staff member" />
+    <Show when="bridge_connection:*" fallback={<Text>The caller is not connected yet.</Text>}>
+      <Call function="phone-call" query={{ [phoneCallParam]: '{{id}}' }} names={{ [callerMember]: 'Caller' }} others="Staff member" />
+    </Show>
   </Show>
 )

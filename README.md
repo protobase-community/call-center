@@ -114,8 +114,9 @@ audio both ways until the caller hangs up:
 ```
 
 Neither side hears itself: the call gets the room without the bridge's own track, and the room gets the staff members
-without what the bridge sends. When a staff member is in the call, the hold music stops and the assistant hears and
-says nothing; when the last one leaves while the caller is still there, the assistant takes over again.
+without what the bridge sends. Staff can join once the caller's media connection is ready. The bridge waits for
+the assistant to confirm that it has stopped listening before passing staff audio, then marks the call active.
+When the last staff member leaves, the assistant takes over again and the caller can ask to wait for staff again.
 
 The bridge keeps the session cookie of its password sign-in in memory and joins every call with it, so its sockets
 outlive any token. A join refused with 401, such as after an admin revoked the session, signs in again once; a
@@ -159,7 +160,8 @@ of the app's phone line that checks signatures as the app does and logs what it 
 a person and must hear the hold music without a pause from 12 to 27 seconds after its request, and see the stand-in set
 the call `waiting`; the agent's side is in `phone/sip-call-out/person-agent.wav`.
 
-The bridge test serves a built app on port 5173 and starts the phone stack. Stop your own app server first.
+The bridge test serves a built app on port 5173 with its own database, accounts and phone stack. Stop your own
+app server and phone stack first. The runner removes its containers and database when it exits.
 It checks that the caller and staff each hear the other's line without hearing their own, that hold music stops
 when staff join, and that the bridge handles revoked sessions and a wrong password. Recordings and logs go to a
 private directory under `/tmp` by default, or to `BRIDGE_CALL_OUT`. Run without `--scripted` to exercise the

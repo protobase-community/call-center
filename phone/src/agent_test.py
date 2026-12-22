@@ -49,7 +49,9 @@ class _Job:
     """The parts of a JobContext the entrypoint uses before its session starts."""
 
     def __init__(self) -> None:
-        self.room = SimpleNamespace(name="call-test")
+        self.room = SimpleNamespace(
+            name="call-test", local_participant=SimpleNamespace(identity="assistant")
+        )
         self.job = SimpleNamespace(metadata="")
         self.api = SimpleNamespace(agent_dispatch=_Dispatches())
         self.shutdown_callbacks: list[Any] = []
@@ -151,7 +153,7 @@ async def test_sends_the_bridge_to_the_registered_call(
     [dispatch] = job.api.agent_dispatch.created
     assert dispatch.agent_name == BRIDGE_NAME
     assert dispatch.room == "call-test"
-    assert bridged_call(dispatch.metadata) == caller.call_id
+    assert bridged_call(dispatch.metadata) == (caller.call_id, "assistant")
 
 
 async def test_starts_the_session_without_typed_turns(
