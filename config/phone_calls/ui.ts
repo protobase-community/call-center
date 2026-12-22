@@ -38,15 +38,15 @@ export const phoneCallsView = view<typeof phoneCalls>('phone_calls')
     l.section('Times', [r.started_at, r.waiting_since, r.answered_at, r.ended_at]),
     l.sidebar([r.status, r.customer_id, r.ticket_id, r.room_name]),
   ])
-  // The customer is set only by the caller's customer number and support PIN, through a function of the app
-  // (protobase.ui.tsx), never by staff picking one.
+  // The customer is set only by the caller's customer number and support PIN, through a function of the app,
+  // never by staff picking one.
   .actions((a) => [
-    a.action('verifyCaller', {
+    a.flow('verify_caller', {
       label: 'Verify caller',
       icon: 'key',
-      inputs: (i) => [
-        i.text('customer_number', { label: 'Customer number', max: 20 }),
-        i.text('pin', { label: 'Support PIN', help: 'The six digits the caller says', max: 6 }),
+      steps: [
+        { dialog: 'verify_caller' },
+        { call: 'verify-caller', body: { phone_call: '{{id}}', customer_number: '{{@form.customer_number}}', pin: '{{@form.pin}}' } },
       ],
     }),
   ])
