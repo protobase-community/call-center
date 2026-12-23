@@ -12,6 +12,7 @@ export const phoneCalls = resource('phone_calls')
     room_name: f.text().readOnly().filterable(),
     caller_number: f.text().optional().readOnly(),
     status: f.enum(['incoming', 'waiting', 'active', 'ended']).readOnly().filterable().sortable(),
+    bridge_connection: f.uuid().optional().readOnly(),
     customer_id: f.relation('customers').optional().readOnly().filterable(),
     verified_at: f.timestamp().optional().readOnly(),
     ticket_id: f.relation('tickets').optional().filterable(),

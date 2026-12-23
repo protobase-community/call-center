@@ -6,7 +6,7 @@ import { callEnded } from './call-of'
 
 // A phone call as the line reports it: created incoming when the call comes in, then waiting in the queue, back to
 // incoming when the caller leaves the queue, then ended.
-// Staff joining makes it active (functions/phone-call.ts), never the line.
+// The bridge makes the call active when it hands the caller to staff (functions/phone-call.ts).
 
 const answered = ['id', 'room_name', 'caller_number', 'status', 'started_at', 'waiting_since', 'ended_at'] as const
 

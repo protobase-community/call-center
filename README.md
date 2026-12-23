@@ -57,13 +57,12 @@ bun run db:up                     # Postgres 18 in Docker on port 55432; creates
 bun run db:migrate
 bun run protobase skill install   # gives Claude Code, Codex and other agents the Protobase docs of this version
 bun run protobase users create you@example.com --role admin --generate-password
-bun run calls:up                  # LiveKit in Docker on port 7880, for the calls
 bun run dev                       # http://localhost:5173
 bun run test
 ```
 
-Set your own `PROTOBASE_SECRET` in `.env` (`openssl rand -base64 32`). `bun run db:down` stops the database and
-LiveKit.
+Set your own `PROTOBASE_SECRET` in `.env` (`openssl rand -base64 32`). `bun run db:down` stops the database.
+The phone stack below supplies LiveKit for the app's calls.
 
 The phone line signs in with an ordinary account of the `phone_line` role and a password, and joins calls with its
 session cookie. Create it with the password on standard input:
@@ -91,11 +90,44 @@ open tickets and opens a new ticket for them; before that, these tools refuse.
 A caller who asks for a person waits in the queue: the agent says it is finding someone, sets the call `waiting`, so
 staff see it among the waiting calls, stops listening and plays hold music in the caller's own room, looped through
 LiveKit Agents' `BackgroundAudioPlayer`. Keys pressed meanwhile are ignored, unless PIN entry is on. The wait ends when
-the caller hangs up or after `MAX_WAIT_MINUTES` (5 when unset): then the music stops and the agent offers to open a
-ticket instead, which sets the call `incoming` again, or puts the caller back in the queue. The music is
-`phone/hold_music/hold-music.ogg`, self-made and public domain (CC0), see its README; `HOLD_MUSIC_FILE` names another
-file.
-<gap>A person who joins a waiting call cannot stop the hold music because the phone line does not yet watch for staff joining the room.</gap>
+a staff member joins the call (see the bridge below), when the caller hangs up, or after `MAX_WAIT_MINUTES` (5 when
+unset). After the longest wait, the music stops and the agent offers to open a ticket, which sets the call
+`incoming` again, or puts the caller back in the queue. The music is `phone/hold_music/hold-music.ogg`,
+self-made and public domain (CC0), see its README. `HOLD_MUSIC_FILE` names another file.
+
+### The bridge
+
+Staff and the caller meet through a bridge, the phone package's second process beside the agent. Once the agent has
+registered a call, it sends the bridge to the call's room through LiveKit's agent dispatch. The bridge signs in to the
+app as the `phone_line` account (`PHONE_LINE_EMAIL` and `PHONE_LINE_PASSWORD`, without which it does not start),
+joins the Protobase call on the call's record as member `caller` through the `phone-call` function, and carries the
+audio both ways until the caller hangs up:
+
+```text
+  phone ──SIP──▶ SIP room call-…                               Protobase call on /phone_calls/<id>
+                 ┌───────────────────────────┐                ┌──────────────────────────────┐
+                 │ caller                    │                │                              │
+                 │ assistant                 │── one mix ────▶│ member `caller` (the bridge) │
+                 │ hold music                │                │                              │
+                 │ the bridge's track        │◀──── one mix ──│ staff members ◀──▶ browsers  │
+                 └───────────────────────────┘                └──────────────────────────────┘
+```
+
+Neither side hears itself: the call gets the room without the bridge's own track, and the room gets the staff members
+without what the bridge sends. Staff can join once the caller's media connection is ready. The bridge waits for
+the assistant to confirm that it has stopped listening before passing staff audio, then marks the call active.
+The bridge sends the name of the SIP room it joined, and the app matches that name against the call record.
+The app trusts the phone-line account to report when that room's media connection is ready.
+When the last staff member leaves, the assistant takes over again and the caller can ask to wait for staff again.
+
+The bridge keeps the session cookie of its password sign-in in memory and joins every call with it, so its sockets
+outlive any token. A join refused with 401, such as after an admin revoked the session, signs in again once; a
+second refusal, or a refused sign-in such as a wrong password, gives up on that call, which stays with the assistant.
+Neither the password nor the cookie goes into a log.
+<gap>The bridge cannot carry a call whose app sends media peer to peer because only the LiveKit media path is implemented.</gap>
+<gap>A bridge whose socket to the app drops cannot rejoin the call because resuming a call session is not implemented in the bridge.</gap>
+
+### Run the phone side locally
 
 `phone/sip/inbound-trunk.json` is for local development only: its password is in this repository. For a real
 trunk, write a trunk file with a long random password outside the repository and name it as `SIP_TRUNK_FILE` in
@@ -107,9 +139,22 @@ Run it locally with [uv](https://docs.astral.sh/uv/) and Docker:
 cd phone
 uv sync
 cp .env.example .env              # set OPENAI_API_KEY, and LIVEKIT_API_SECRET to `openssl rand -hex 32`
-docker compose up --build         # LiveKit, LiveKit SIP, Redis, the trunk's setup and the agent
+```
+
+In `phone/.env`, set `CALL_CENTER_URL=http://localhost:5173/api/functions/phone-line` and the phone line's email
+and password. Set `CALL_CENTER_SECRET` to the same `whsec_` secret as the app's `PHONE_LINE_SECRET`, and use the
+same LiveKit key and secret in both environment files for local development. The agent and bridge use host networking
+to reach the app on loopback. With Docker Desktop, enable host networking.
+
+On a shared LiveKit server, that key also controls SIP trunks and dispatch rules. Production can use separate servers
+and key pairs, with the app's LiveKit settings pointing to its call server and the phone workers' settings to the SIP server.
+
+```sh
+docker compose up --build         # LiveKit, LiveKit SIP, Redis, the trunk setup, the agent and the bridge
 tests/sip_call/run.sh             # SIPp calls: two refused, one the agent must greet and answer, one with a PIN,
                                   # one that asks for a person
+(cd .. && bunx playwright install chromium)  # once, for the bridge test
+tests/bridge_call/run.sh --scripted           # real SIP and browser calls with scripted assistant audio
 uv run pytest && uv run pyright && uv run ruff check src tests
 ```
 
@@ -119,10 +164,14 @@ of the app's phone line that checks signatures as the app does and logs what it 
 `phone/sip-call-out/phone-line.jsonl`; `run.sh` points the agent at it with a secret of its own. The third asks for
 a person and must hear the hold music without a pause from 12 to 27 seconds after its request, and see the stand-in set
 the call `waiting`; the agent's side is in `phone/sip-call-out/person-agent.wav`.
-Every published port listens on 127.0.0.1 only, and LiveKit runs on the key pair from `.env`, never in dev mode.
-It publishes the same LiveKit ports as `bun run calls:up`, so run `bun run db:down` first.
 
-<gap>The local phone stack cannot call an app run with `bun run dev` because the agent takes plain http only on its own machine and a local https route to the app is not implemented.</gap>
+The bridge test serves a built app on port 5173 with its own database, accounts and phone stack. Stop your own
+app server and phone stack first. The runner removes its containers and database when it exits.
+It checks that the caller and staff each hear the other's line without hearing their own, that hold music stops
+when staff join, and that the bridge handles revoked sessions and a wrong password. Recordings and logs go to a
+private directory under `/tmp` by default, or to `BRIDGE_CALL_OUT`. Run without `--scripted` to exercise the
+voice model with a working key.
+
 <gap>A provider that delivers calls only to a registered phone cannot reach the agent because a SIP registration bridge is not implemented.</gap>
 
 ## Use it as a template
@@ -177,7 +226,7 @@ GitHub repository**. Protobase keeps the app in sync with the repository and dep
 `config/<name>/data.ts` and its screens in `config/<name>/ui.ts`, all exported from `config/index.ts`, and
 `protobase dev` and `protobase serve` serve the API and the app from them.
 
-- Tested with Protobase **0.157.0**, and CI runs against it. The app is bundled: the `@protobase/*` packages are dev
+- Tested with Protobase **0.158.0**, and CI runs against it. The app is bundled: the `@protobase/*` packages are dev
   dependencies in the caret range of that release, and dev, the build and the `db:*` scripts (`protobase run`) use the
   CLI's own copies, so a newer CLI within the range updates the app with no change to its files. `tsconfig.json`
   extends the `.protobase/tsconfig.json` that `protobase types` writes, so the editor types the CLI's copies too. To move a copy of your own outside the range, set the new range on each `@protobase/*` package, run `bun install`, then `bun run typecheck`,

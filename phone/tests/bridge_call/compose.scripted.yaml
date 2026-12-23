@@ -1,0 +1,9 @@
+services:
+  agent:
+    command: [".venv/bin/python", "/bridge-test/scripted_agent.py", "start"]
+    environment:
+      PYTHONPATH: /app/src
+      BRIDGE_TEST_HOLD_CALLER: ${BRIDGE_TEST_HOLD_CALLER}
+    volumes:
+      - ./tests/bridge_call/scripted_agent.py:/bridge-test/scripted_agent.py:ro
+      - ./tests/sip_call:/bridge-test/clips:ro

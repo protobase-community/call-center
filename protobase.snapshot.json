@@ -1,11 +1,11 @@
 {
   "format": 1,
-  "protobaseVersion": "0.157.0",
+  "protobaseVersion": "0.158.0",
   "endsAt": {
-    "id": "ccfe14bc-c8d4-4c68-9835-7d40c2e14b1b",
+    "id": "689cb602-7859-48de-8e00-560b95377161",
     "after": "258ef0e7-db8c-4af4-b4c9-5820f0baeabf"
   },
-  "modelHash": "0d674ba15072e16c5f3098a9bb12214d0fd9c3f0cdd34642ca1ad544fd124faf",
+  "modelHash": "9ad83d03ffd64177ad72e1c6aeb4f4668bec7c258fa2bf0060801680d3136912",
   "model": {
     "auth": {
       "schema": "auth",
@@ -269,7 +269,7 @@
           "triggers": {
             "phone_calls": {
               "version": 1,
-              "digest": "ed1429cabc59fbf1",
+              "digest": "9bf2600ae9e2490c",
               "table": {
                 "schema": "public",
                 "name": "phone_calls"

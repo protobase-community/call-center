@@ -1,4 +1,4 @@
-"""A text LLM for tests that gives scripted replies in order: text, or a call of one tool."""
+"""A text LLM for tests that gives scripted replies in order: text or tool calls."""
 
 import json
 from dataclasses import dataclass, field
@@ -13,7 +13,7 @@ class ToolCall:
     arguments: dict[str, object] = field(default_factory=dict)
 
 
-Reply = str | ToolCall
+Reply = str | ToolCall | tuple[ToolCall, ...]
 
 
 class ScriptedLLM(llm.LLM):
@@ -43,10 +43,14 @@ def _delta(reply: Reply, *, call_id: str) -> llm.ChoiceDelta:
     if isinstance(reply, str):
         return llm.ChoiceDelta(role="assistant", content=reply)
 
-    call = llm.FunctionToolCall(
-        name=reply.name, arguments=json.dumps(reply.arguments), call_id=call_id
-    )
-    return llm.ChoiceDelta(role="assistant", tool_calls=[call])
+    tools = (reply,) if isinstance(reply, ToolCall) else reply
+    calls = [
+        llm.FunctionToolCall(
+            name=tool.name, arguments=json.dumps(tool.arguments), call_id=f"{call_id}_{index}"
+        )
+        for index, tool in enumerate(tools)
+    ]
+    return llm.ChoiceDelta(role="assistant", tool_calls=calls)
 
 
 class _ScriptedStream(llm.LLMStream):
