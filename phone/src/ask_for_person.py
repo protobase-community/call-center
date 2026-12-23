@@ -8,6 +8,7 @@ wait ends.
 from livekit.agents import RunContext, ToolError, ToolResult, function_tool, llm
 
 from call_center import CallCenter, CallCenterError
+from call_center_tools import leave_queue
 from caller_info import CallerInfo
 from hold_queue import HoldQueue
 from tool_result import tool_result
@@ -42,8 +43,7 @@ def ask_for_person_tool(call_center: CallCenter, queue: HoldQueue) -> llm.Functi
             return ToolResult(tool_result(changed={"call": "answered"}), reply_required=False)
         if queue.staff_joins != joins_before:
             # Staff had the caller and handed them back while the tool was still running.
-            await call_center.leave_queue(call_id)
-            context.userdata.queued = False
+            await leave_queue(call_center, context.userdata, call_id)
             return ToolResult(tool_result(changed={"call": "incoming"}), reply_required=False)
         queue.start()
         return ToolResult(tool_result(changed={"call": "waiting"}), reply_required=False)

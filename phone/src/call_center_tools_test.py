@@ -9,6 +9,7 @@ from livekit import rtc
 from livekit.agents import Agent, AgentSession
 from livekit.rtc._proto import participant_pb2
 
+from call_center import CallCenterError
 from caller_info import CallerInfo
 from conftest import StandIn
 from fake_player import FakePlayer
@@ -181,9 +182,11 @@ async def test_asks_for_no_person_twice_while_waiting(stand_in: StandIn):
     assert len(call.player.played) == 1
 
 
-@pytest.mark.parametrize("leave_again", [False, True])
+@pytest.mark.parametrize(
+    ("leave_again", "still_active"), [(False, False), (True, False), (True, True)]
+)
 async def test_staff_who_join_during_the_waiting_request_get_no_hold_music(
-    stand_in: StandIn, monkeypatch: pytest.MonkeyPatch, leave_again: bool
+    stand_in: StandIn, monkeypatch: pytest.MonkeyPatch, leave_again: bool, still_active: bool
 ):
     call = _Call(stand_in, [ToolCall("ask_for_person")])
     await call.start()
@@ -196,13 +199,20 @@ async def test_staff_who_join_during_the_waiting_request_get_no_hold_music(
             call.queue.staff_in(False)
 
     monkeypatch.setattr(call.call_center, "wait_in_queue", wait_with_staff_join)
+    if still_active:
+
+        async def leave_before_the_record_catches_up(call_id: int) -> None:
+            assert not call.caller.queued
+            raise CallCenterError("POST", f"/calls/{call_id}/status", 409, "call-answered")
+
+        monkeypatch.setattr(call.call_center, "leave_queue", leave_before_the_record_catches_up)
     async with call.session:
         result = await call.session.run(user_input="Can I talk to a person?")
 
     result.expect.next_event().is_function_call(name="ask_for_person")
     assert _output(result) == {"changed": {"call": "incoming" if leave_again else "answered"}}
     status = [r["answer"]["status"] for r in stand_in.requests() if r["path"].endswith("/status")]
-    assert status == (["waiting", "incoming"] if leave_again else ["waiting"])
+    assert status == (["waiting", "incoming"] if leave_again and not still_active else ["waiting"])
     assert not call.caller.queued
     assert not call.queue.waiting
     assert call.player.played == []

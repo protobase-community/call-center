@@ -15,7 +15,7 @@ from aiortc import MediaStreamTrack
 from livekit import rtc
 
 from audio_mix import AudioMix
-from call.call_client import CallClient
+from call.call_client import CallClient, CallLeft
 from call_audio import feed_member
 from keyed_tasks import KeyedTasks
 from mix_track import MixTrack
@@ -25,6 +25,7 @@ from staff_attribute import STAFF_ACK, STAFF_ATTRIBUTE, staff_attributes, staff_
 TRACK_NAME = "protobase-call"
 MEDIA_TIMEOUT = 15.0
 STAFF_WRITE_TIMEOUT = 2.0
+STAFF_LEAVE_TIMEOUT = 6.0
 STAFF_RETRY = 0.25
 logger = logging.getLogger(__name__)
 
@@ -42,11 +43,11 @@ class CallBridge:
         self._room_tracks = KeyedTasks()
         self._members = KeyedTasks()
         self._background = KeyedTasks()
-        self._marking: asyncio.Task[None] | None = None
         self._wanted: bool | None = None
         self._confirmed_staff = False
+        self._leave_deadline: float | None = None
         self._ready = asyncio.Event()
-        self._staff_changed = asyncio.Event()
+        self._roster_changed = asyncio.Event()
         self.hung_up = asyncio.Event()
 
     def open_call(self, url: str) -> OpenCall:
@@ -79,43 +80,27 @@ class CallBridge:
         call = asyncio.create_task(client.run())
         publishing = asyncio.create_task(self._publish(client))
         hung_up = asyncio.create_task(self.hung_up.wait())
-        handoff = asyncio.create_task(self._report_staff(client))
-        first = asyncio.FIRST_COMPLETED
+        handoff = asyncio.create_task(self._mark_staff(client))
+        media = asyncio.create_task(client.wait_for_media_loss())
+        ending = [call, hung_up, playout, handoff, media]
+        tasks = [*ending, publishing]
         try:
-            await asyncio.wait([call, publishing, hung_up, playout, handoff], return_when=first)
-            if publishing.done() and not playout.done():
-                # raises when the call refused the bridge's audio
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            if done == {publishing}:
                 await publishing
-                await asyncio.wait([call, hung_up, playout, handoff], return_when=first)
-            if handoff.done():
-                await handoff
+                done, _ = await asyncio.wait(ending, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                await task
         finally:
-            for task in (publishing, hung_up, call, handoff):
+            for task in tasks:
                 task.cancel()
-            await asyncio.wait([publishing, hung_up, call, handoff])
-        if playout.done():
-            # ends the bridge with the playout's failure; the caller stays with the assistant
-            await playout
-        if call.done() and not call.cancelled():
-            # the call ended for the bridge: CallLeft says why
-            await call
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _publish(self, client: CallClient) -> None:
         async with asyncio.timeout(MEDIA_TIMEOUT):
             await client.publish(MixTrack(self._to_call))
         await client.report_state("ready")
         self._ready.set()
-
-    async def _report_staff(self, client: CallClient) -> None:
-        await self._ready.wait()
-        reported = False
-        while True:
-            active = self._confirmed_staff
-            if active != reported:
-                await client.report_state("staff" if active else "idle")
-                reported = active
-            await self._staff_changed.wait()
-            self._staff_changed.clear()
 
     async def close(self, client: CallClient | None) -> None:
         self._room.off("track_subscribed", self._on_subscribed)
@@ -165,42 +150,62 @@ class CallBridge:
         present = staff_in(members)
         if present == self._wanted:
             return
+        self._leave_deadline = (
+            asyncio.get_running_loop().time() + STAFF_LEAVE_TIMEOUT if self._wanted else None
+        )
         self._wanted = present
         self._to_call.muted = self._from_call.muted = True
-        if self._marking is None or self._marking.done():
-            self._background.stop("staff")
-            self._marking = self._background.start("staff", self._mark_staff())
+        self._roster_changed.set()
 
-    async def _mark_staff(self) -> None:
+    async def _mark_staff(self, client: CallClient) -> None:
+        await self._ready.wait()
+        while True:
+            await self._roster_changed.wait()
+            self._roster_changed.clear()
+            present = self._wanted is True
+            try:
+                async with asyncio.timeout_at(None if present else self._leave_deadline):
+                    if not await self._sync_staff(client, present):
+                        await asyncio.sleep(STAFF_RETRY)
+                        self._roster_changed.set()
+            except TimeoutError as error:
+                raise CallLeft("staff departure could not be confirmed") from error
+
+    async def _sync_staff(self, client: CallClient, present: bool) -> bool:
         participant = self._room.local_participant
-        reported_failure = False
-        while (present := self._wanted) is not None:
-            attributes = staff_attributes(present)
-            value = attributes[STAFF_ATTRIBUTE]
-            try:
-                if staff_present(participant.attributes) != present:
-                    async with asyncio.timeout(STAFF_WRITE_TIMEOUT):
-                        await participant.set_attributes(attributes)
-            except Exception:
-                if not reported_failure:
-                    logger.warning("Could not write staff presence, will retry", exc_info=True)
-                    reported_failure = True
-            recorded = staff_present(participant.attributes) == present
-            try:
-                if self._wanted == present and (present or recorded):
-                    async with asyncio.timeout(STAFF_WRITE_TIMEOUT):
-                        acknowledged = await participant.perform_rpc(
-                            destination_identity=self._assistant_identity,
-                            method=STAFF_ACK,
-                            payload=value,
-                        )
-                    if recorded and acknowledged == value and self._wanted == present:
-                        self._confirmed_staff = present
-                        self._to_call.muted = self._from_call.muted = False
-                        self._staff_changed.set()
-                        return
-            except Exception:
-                if not reported_failure:
-                    logger.warning("Could not confirm staff presence, will retry", exc_info=True)
-                    reported_failure = True
-            await asyncio.sleep(STAFF_RETRY)
+        attributes = staff_attributes(present)
+        try:
+            if staff_present(participant.attributes) != present:
+                async with asyncio.timeout(STAFF_WRITE_TIMEOUT):
+                    await participant.set_attributes(attributes)
+        except Exception:
+            logger.debug("Could not write staff presence, will retry", exc_info=True)
+        recorded = staff_present(participant.attributes) == present
+        if self._wanted != present or (not present and not recorded):
+            return False
+        if not present and self._confirmed_staff:
+            # A new request to wait must see Incoming once the assistant starts listening.
+            await client.report_idle()
+            self._confirmed_staff = False
+            if self._wanted != present:
+                return False
+        value = attributes[STAFF_ATTRIBUTE]
+        try:
+            async with asyncio.timeout(STAFF_WRITE_TIMEOUT):
+                acknowledged = await participant.perform_rpc(
+                    destination_identity=self._assistant_identity,
+                    method=STAFF_ACK,
+                    payload=value,
+                    response_timeout=STAFF_WRITE_TIMEOUT,
+                )
+        except Exception:
+            logger.debug("Could not confirm staff presence, will retry", exc_info=True)
+            return False
+        if not recorded or acknowledged != value or self._wanted != present:
+            return False
+        if present and not self._confirmed_staff:
+            await client.report_state("staff")
+            self._confirmed_staff = True
+        if self._wanted == present:
+            self._to_call.muted = self._from_call.muted = False
+        return self._wanted == present

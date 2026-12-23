@@ -53,7 +53,7 @@ def customer_summary_tool(call_center: CallCenter) -> llm.FunctionTool:
     return function_tool(customer_summary, description=_CUSTOMER_SUMMARY)
 
 
-async def _leave_queue(call_center: CallCenter, caller: CallerInfo, call_id: int) -> None:
+async def leave_queue(call_center: CallCenter, caller: CallerInfo, call_id: int) -> None:
     """Takes the call out of the app's queue, unless a person has answered it meanwhile."""
     # cleared before the request, so a wait that starts meanwhile keeps the flag it sets
     caller.queued = False
@@ -77,12 +77,12 @@ def create_ticket_tool(call_center: CallCenter) -> llm.FunctionTool:
                 # the ticket exists, so the caller leaves the queue, as when an earlier try opened
                 # it but could not leave
                 if context.userdata.queued:
-                    await _leave_queue(call_center, context.userdata, call_id)
+                    await leave_queue(call_center, context.userdata, call_id)
                 raise ToolError("This call has a ticket already; a call is about one") from error
             raise
         # only once the ticket exists, so a caller whose ticket failed still waits
         if context.userdata.queued:
-            await _leave_queue(call_center, context.userdata, call_id)
+            await leave_queue(call_center, context.userdata, call_id)
         return tool_result(changed={"ticket": ticket})
 
     return function_tool(create_ticket, description=_CREATE_TICKET)

@@ -69,7 +69,10 @@ app=
 staff=
 cleanup() {
   local status=$?
-  if [ -n "$staff" ]; then kill "$staff" 2>/dev/null || true; fi
+  if [ -n "$staff" ]; then
+    kill "$staff" 2>/dev/null || true
+    wait "$staff" 2>/dev/null || true
+  fi
   if [ -n "$app" ]; then kill "$app" 2>/dev/null || true; fi
   "${compose[@]}" --profile test down -v --remove-orphans --rmi local >&2 || status=1
   if docker container inspect "$db" >/dev/null 2>&1; then
@@ -121,13 +124,14 @@ wait_registered() {
 wait_registered agent
 wait_registered bridge
 
-driver() { bun "$phone/tests/bridge_call/driver.ts" "$out" "$@"; }
+driver_file="$phone/tests/bridge_call/driver.ts"
+driver() { bun "$driver_file" "$out" "$@"; }
 # call <scenario> <caller number> <seconds> <lines>
 call() {
   name=$1
   caller=$2
   shift 2
-  driver "$name" "$caller" >"$out/$name-driver.log" 2>&1 &
+  bun "$driver_file" "$out" "$name" "$caller" >"$out/$name-driver.log" 2>&1 &
   staff=$!
   until [ -e "$out/$name-ready" ]; do
     kill -0 "$staff" 2>/dev/null || {
@@ -154,7 +158,7 @@ driver sessions
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 PHONE_LINE_PASSWORD="wrong-$PHONE_LINE_PASSWORD" "${compose[@]}" up -d --no-deps --force-recreate bridge
 wait_registered bridge
-driver wrong-password "$wrong_password_caller" >"$out/wrong-password-driver.log" 2>&1 &
+bun "$driver_file" "$out" wrong-password "$wrong_password_caller" >"$out/wrong-password-driver.log" 2>&1 &
 staff=$!
 "${compose[@]}" --profile test run --rm --no-deps sip-call sh bridge_call.sh wrong-password "$wrong_password_caller" 20
 wait "$staff" || { echo "the disconnected caller check failed, see $out/wrong-password-driver.log" >&2; exit 1; }

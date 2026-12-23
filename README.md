@@ -141,8 +141,11 @@ cp .env.example .env              # set OPENAI_API_KEY, and LIVEKIT_API_SECRET t
 
 In `phone/.env`, set `CALL_CENTER_URL=http://localhost:5173/api/functions/phone-line` and the phone line's email
 and password. Set `CALL_CENTER_SECRET` to the same `whsec_` secret as the app's `PHONE_LINE_SECRET`, and use the
-same LiveKit key and secret in both environment files. The agent and bridge use host networking to reach the app
-on loopback. With Docker Desktop, enable host networking.
+same LiveKit key and secret in both environment files for local development. The agent and bridge use host networking
+to reach the app on loopback. With Docker Desktop, enable host networking.
+
+On a shared LiveKit server, that key also controls SIP trunks and dispatch rules. Production can use separate servers
+and key pairs, with the app's LiveKit settings pointing to its call server and the phone workers' settings to the SIP server.
 
 ```sh
 docker compose up --build         # LiveKit, LiveKit SIP, Redis, the trunk setup, the agent and the bridge

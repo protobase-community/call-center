@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type { FunctionSocket } from '@protobase/server'
 import { phoneCallSocketPath } from '../config/phone_calls/call-address'
 import { phoneCallHandoff } from '../functions/_shared/phone-call-handoff'
 import { startApp } from './app'
@@ -63,16 +64,22 @@ describe('joining a phone call', () => {
 
   it('records handoff only after the bridge is ready and returns the caller after staff leave', async () => {
     const id = await insertCall('call-handoff', 'waiting')
-    const socket = { send: async () => {}, bufferedAmount: 0, close: () => {} }
-    const bridge = phoneCallHandoff(app.db, id, {})
+    const sent: unknown[] = []
+    const socket: FunctionSocket = { send: async (message) => { sent.push(message) }, bufferedAmount: 0, close: () => {} }
+    const members = [{ member: 'caller' }]
+    const bridge = phoneCallHandoff(app.db, id, {}, async () => [{ ended_at: null, members }])
     await bridge.onMessage?.('phone-line:staff', socket)
     expect(await readCall(id)).toMatchObject({ status: 'waiting', answered_at: null })
     await bridge.onMessage?.('phone-line:ready', socket)
+    await bridge.onMessage?.('phone-line:staff', socket)
+    expect(await readCall(id)).toMatchObject({ status: 'waiting', answered_at: null })
+    members.push({ member: 'agent-1' })
     await bridge.onMessage?.('phone-line:staff', socket)
     const answered = await readCall(id)
     expect(answered).toMatchObject({ status: 'active', answered_at: expect.any(Date) })
     await bridge.onMessage?.('phone-line:idle', socket)
     expect(await readCall(id)).toEqual({ ...answered, status: 'incoming' })
+    expect(sent).toEqual(['{"type":"phone-line:idle"}'])
     await bridge.onMessage?.('phone-line:staff', socket)
     expect(await readCall(id)).toEqual(answered)
     await bridge.onClose?.(1000, '')

@@ -33,5 +33,5 @@ export default defineFunction({ roles: [...staffRoles, 'phone_line'] }, async (r
     publish: ['microphone'],
     recheck,
   })
-  return acceptWebSocket(staff ? events : phoneCallHandoff(db, Number(key), events))
+  return acceptWebSocket(staff ? events : phoneCallHandoff(db, Number(key), events, () => calls.of(record)))
 })

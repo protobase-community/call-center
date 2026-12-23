@@ -1,8 +1,13 @@
 import { sql, type Kysely } from 'kysely'
 import type { SocketEvents } from '@protobase/server'
+import { callerMember } from '../../config/phone_calls/call-address'
+
+type CallRoster = { ended_at: string | null; members: { member: string }[] }
 
 /** The phone line reports media readiness and staff handoff over its own call socket. */
-export const phoneCallHandoff = (db: Kysely<any>, id: number, events: SocketEvents): SocketEvents => {
+export const phoneCallHandoff = (
+  db: Kysely<any>, id: number, events: SocketEvents, readCalls: () => Promise<CallRoster[]>,
+): SocketEvents => {
   const connection = crypto.randomUUID()
   const call = () => db.updateTable('public.phone_calls').where('id', '=', id)
   const ownCall = () => call().where('bridge_connection', '=', connection)
@@ -17,6 +22,9 @@ export const phoneCallHandoff = (db: Kysely<any>, id: number, events: SocketEven
           ready = true
           return
         case 'phone-line:staff':
+          if (!ready || !(await readCalls()).some((item) =>
+            item.ended_at === null && item.members.some(({ member }) => member !== callerMember)
+          )) return
           await ownCall()
             .set({ status: 'active', answered_at: sql`coalesce(answered_at, now())` })
             .where('status', 'in', ['incoming', 'waiting'])
@@ -24,6 +32,7 @@ export const phoneCallHandoff = (db: Kysely<any>, id: number, events: SocketEven
           return
         case 'phone-line:idle':
           await ownCall().set({ status: 'incoming', waiting_since: null }).where('status', '=', 'active').execute()
+          await socket.send(JSON.stringify({ type: 'phone-line:idle' }))
           return
         default:
           await events.onMessage?.(data, socket)

@@ -64,6 +64,7 @@ class CallClient:
         self._on_members = on_members
         self._socket: websockets.ClientConnection | None = None
         self._link: SfuLink | None = None
+        self._idle = asyncio.Event()
         self.participant: str | None = None
 
     async def join(self) -> None:
@@ -95,6 +96,18 @@ class CallClient:
         if self._socket is None:
             raise RuntimeError("Reporting the bridge state needs the call joined first")
         await self._socket.send(f"phone-line:{state}")
+
+    async def report_idle(self) -> None:
+        """Wait for the app to put the call back in the assistant's hands."""
+        self._idle.clear()
+        await self.report_state("idle")
+        await self._idle.wait()
+
+    async def wait_for_media_loss(self) -> None:
+        if self._link is None:
+            raise RuntimeError("Watching media needs the call joined first")
+        await self._link.lost.wait()
+        raise CallLeft("media connection lost")
 
     async def run(self) -> None:
         """Takes the server's messages until the call ends for the member; raises `CallLeft`."""
@@ -143,6 +156,8 @@ class CallClient:
             raise CallLeft(message["reason"])
         elif kind == "members":
             self._on_members([m["member"] for m in message["members"]])
+        elif kind == "phone-line:idle":
+            self._idle.set()
         elif kind == "speakers":
             return
         elif self._link is None:

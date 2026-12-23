@@ -1,5 +1,10 @@
+import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
+
+import pytest
+from livekit import rtc
 
 from staff_presence import StaffPresence
 
@@ -8,11 +13,13 @@ class _Agent:
     def __init__(self) -> None:
         self.events: list[object] = []
 
-    def presence(self) -> StaffPresence:
+    def presence(
+        self, interrupt: Callable[[], asyncio.Future[None] | None] | None = None
+    ) -> StaffPresence:
         return StaffPresence(
             lambda present: self.events.append(("queue staff", present)),
             lambda on: self.events.append(("listening", on)),
-            lambda: self.events.append("interrupted"),
+            interrupt or (lambda: self.events.append("interrupted")),
             lambda message: self.events.append(json.loads(message)),
         )
 
@@ -49,7 +56,7 @@ class _Room:
     def __init__(self, participants: list[object]) -> None:
         self.remote_participants = {str(i): p for i, p in enumerate(participants)}
         self.handlers: dict[str, object] = {}
-        self.rpc: dict[str, object] = {}
+        self.rpc: dict[str, Callable[[rtc.RpcInvocationData], Awaitable[str]]] = {}
         self.local_participant = SimpleNamespace(
             register_rpc_method=self.rpc.__setitem__, unregister_rpc_method=self.rpc.pop
         )
@@ -61,28 +68,32 @@ class _Room:
         self.handlers.pop(event, None)
 
 
-def test_staff_already_in_when_the_watch_begins_count():
-    from livekit import rtc
-
-    from staff_attribute import staff_attributes
+async def test_acknowledgement_waits_for_the_interrupted_playout():
+    from staff_attribute import STAFF_ACK
     from staff_presence import watch_staff
 
+    interrupted: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     bridge = SimpleNamespace(
-        kind=rtc.ParticipantKind.PARTICIPANT_KIND_AGENT,
-        identity="0",
-        attributes=staff_attributes(True),
+        kind=rtc.ParticipantKind.PARTICIPANT_KIND_AGENT, identity="0", attributes={}
     )
-    caller = SimpleNamespace(kind=rtc.ParticipantKind.PARTICIPANT_KIND_SIP, attributes={})
-    agent = _Agent()
-    presence = agent.presence()
-    stop = watch_staff(_Room([caller, bridge]), presence)  # type: ignore[arg-type]
-    assert presence.present
-    stop()
+    room = _Room([bridge])
+    presence = _Agent().presence(lambda: interrupted)
+    stop = watch_staff(room, presence)  # type: ignore[arg-type]
+    try:
+        acknowledge = room.rpc[STAFF_ACK]
+        request = rtc.RpcInvocationData("arrival", "0", "true", 2)
+        # A timed-out acknowledgement cannot cancel the underlying interruption.
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(acknowledge(request), 0.02)
+        assert presence.present
+        assert not interrupted.done()
+        interrupted.set_result(None)
+        assert await acknowledge(request) == "true"
+    finally:
+        stop()
 
 
-def test_bridge_can_mute_before_a_write_succeeds_but_cannot_resume_before_a_leave():
-    from livekit import rtc
-
+async def test_bridge_can_mute_before_a_write_succeeds_but_cannot_resume_before_a_leave():
     from staff_attribute import STAFF_ACK, staff_attributes
     from staff_presence import watch_staff
 
@@ -93,13 +104,18 @@ def test_bridge_can_mute_before_a_write_succeeds_but_cannot_resume_before_a_leav
     presence = _Agent().presence()
     stop = watch_staff(room, presence)  # type: ignore[arg-type]
     acknowledge = room.rpc[STAFF_ACK]
-    assert callable(acknowledge)
-    assert acknowledge(SimpleNamespace(caller_identity="0", payload="true")) == "true"
+    arrive = rtc.RpcInvocationData("arrival", "0", "true", 2)
+    depart = rtc.RpcInvocationData("departure", "0", "false", 2)
+    assert await acknowledge(arrive) == "true"
     assert presence.present
-    assert acknowledge(SimpleNamespace(caller_identity="0", payload="false")) == ""
+    assert await acknowledge(depart) == ""
     assert presence.present
     bridge.attributes = staff_attributes(False)
-    assert acknowledge(SimpleNamespace(caller_identity="0", payload="false")) == "false"
+    late_attributes = room.handlers.get("participant_attributes_changed")
+    if callable(late_attributes):
+        late_attributes(bridge.attributes, bridge)
+    assert presence.present
+    assert await acknowledge(depart) == "false"
     assert not presence.present
     stop()
 
