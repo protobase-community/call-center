@@ -116,6 +116,8 @@ audio both ways until the caller hangs up:
 Neither side hears itself: the call gets the room without the bridge's own track, and the room gets the staff members
 without what the bridge sends. Staff can join once the caller's media connection is ready. The bridge waits for
 the assistant to confirm that it has stopped listening before passing staff audio, then marks the call active.
+The bridge sends the name of the SIP room it joined, and the app matches that name against the call record.
+The app trusts the phone-line account to report when that room's media connection is ready.
 When the last staff member leaves, the assistant takes over again and the caller can ask to wait for staff again.
 
 The bridge keeps the session cookie of its password sign-in in memory and joins every call with it, so its sockets

@@ -25,7 +25,7 @@ from staff_attribute import STAFF_ACK, STAFF_ATTRIBUTE, staff_attributes, staff_
 TRACK_NAME = "protobase-call"
 MEDIA_TIMEOUT = 15.0
 STAFF_WRITE_TIMEOUT = 2.0
-STAFF_LEAVE_TIMEOUT = 6.0
+STAFF_HANDOFF_TIMEOUT = 6.0
 STAFF_RETRY = 0.25
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ class CallBridge:
         self._background = KeyedTasks()
         self._wanted: bool | None = None
         self._confirmed_staff = False
-        self._leave_deadline: float | None = None
+        self._staff_deadline: float | None = None
         self._ready = asyncio.Event()
         self._roster_changed = asyncio.Event()
         self.hung_up = asyncio.Event()
@@ -150,8 +150,10 @@ class CallBridge:
         present = staff_in(members)
         if present == self._wanted:
             return
-        self._leave_deadline = (
-            asyncio.get_running_loop().time() + STAFF_LEAVE_TIMEOUT if self._wanted else None
+        self._staff_deadline = (
+            asyncio.get_running_loop().time() + STAFF_HANDOFF_TIMEOUT
+            if present or self._wanted
+            else None
         )
         self._wanted = present
         self._to_call.muted = self._from_call.muted = True
@@ -164,12 +166,13 @@ class CallBridge:
             self._roster_changed.clear()
             present = self._wanted is True
             try:
-                async with asyncio.timeout_at(None if present else self._leave_deadline):
+                async with asyncio.timeout_at(self._staff_deadline):
                     if not await self._sync_staff(client, present):
                         await asyncio.sleep(STAFF_RETRY)
                         self._roster_changed.set()
             except TimeoutError as error:
-                raise CallLeft("staff departure could not be confirmed") from error
+                transition = "arrival" if present else "departure"
+                raise CallLeft(f"staff {transition} could not be confirmed") from error
 
     async def _sync_staff(self, client: CallClient, present: bool) -> bool:
         participant = self._room.local_participant
@@ -185,7 +188,8 @@ class CallBridge:
             return False
         if not present and self._confirmed_staff:
             # A new request to wait must see Incoming once the assistant starts listening.
-            await client.report_idle()
+            if not await client.report_idle():
+                return False
             self._confirmed_staff = False
             if self._wanted != present:
                 return False

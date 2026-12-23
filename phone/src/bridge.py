@@ -7,6 +7,7 @@ thread of this one process, so they share the phone line's session cookie.
 
 import logging
 import os
+from urllib.parse import urlencode
 
 from dotenv import load_dotenv
 from livekit import rtc
@@ -21,7 +22,7 @@ from call_bridge import CallBridge
 from phone_line_login import PhoneLineLogin, SignInFailed, SignInRefused
 
 # the app's config/phone_calls/call-address.ts
-SOCKET_PATH = "/api/functions/phone-call?phone_call="
+SOCKET_PATH = "/api/functions/phone-call"
 # beside the agent's 8081, on loopback like it
 PORT = 8082
 
@@ -43,7 +44,8 @@ async def entrypoint(ctx: JobContext) -> None:
     caller = await ctx.wait_for_participant(kind=rtc.ParticipantKind.PARTICIPANT_KIND_SIP)
     bridge = CallBridge(ctx.room, caller.identity, assistant)
     bridge.hear_room()
-    open_call = bridge.open_call(f"{socket_origin}{SOCKET_PATH}{call_id}")
+    query = urlencode({"phone_call": call_id, "room_name": ctx.room.name})
+    open_call = bridge.open_call(f"{socket_origin}{SOCKET_PATH}?{query}")
     client: CallClient | None = None
 
     async def join(cookie: str) -> CallClient:

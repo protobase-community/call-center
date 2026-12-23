@@ -11,6 +11,9 @@ export const phoneCallHandoff = (
   const connection = crypto.randomUUID()
   const call = () => db.updateTable('public.phone_calls').where('id', '=', id)
   const ownCall = () => call().where('bridge_connection', '=', connection)
+  const hasStaff = async () => (await readCalls()).some((item) =>
+    item.ended_at === null && item.members.some(({ member }) => member !== callerMember)
+  )
   let ready = false
   return {
     ...events,
@@ -22,18 +25,20 @@ export const phoneCallHandoff = (
           ready = true
           return
         case 'phone-line:staff':
-          if (!ready || !(await readCalls()).some((item) =>
-            item.ended_at === null && item.members.some(({ member }) => member !== callerMember)
-          )) return
+          if (!ready || !(await hasStaff())) return
           await ownCall()
             .set({ status: 'active', answered_at: sql`coalesce(answered_at, now())` })
             .where('status', 'in', ['incoming', 'waiting'])
             .execute()
           return
-        case 'phone-line:idle':
-          await ownCall().set({ status: 'incoming', waiting_since: null }).where('status', '=', 'active').execute()
-          await socket.send(JSON.stringify({ type: 'phone-line:idle' }))
+        case 'phone-line:idle': {
+          const idle = ready && !(await hasStaff())
+          if (idle) {
+            await ownCall().set({ status: 'incoming', waiting_since: null }).where('status', '=', 'active').execute()
+          }
+          await socket.send(JSON.stringify({ type: 'phone-line:idle', idle }))
           return
+        }
         default:
           await events.onMessage?.(data, socket)
       }

@@ -182,6 +182,19 @@ async def test_asks_for_no_person_twice_while_waiting(stand_in: StandIn):
     assert len(call.player.played) == 1
 
 
+async def test_overlapping_wait_tools_only_write_one_waiting_status(stand_in: StandIn):
+    wait = ToolCall("ask_for_person")
+    call = _Call(stand_in, [(wait, wait), "You are in the queue."])
+    await call.start()
+    async with call.session:
+        await call.session.run(user_input="Can I talk to a person?")
+        call.queue.end_wait()
+
+    status = [r["answer"]["status"] for r in stand_in.requests() if r["path"].endswith("/status")]
+    assert status == ["waiting"]
+    assert len(call.player.played) == 1
+
+
 @pytest.mark.parametrize(
     ("leave_again", "still_active"), [(False, False), (True, False), (True, True)]
 )

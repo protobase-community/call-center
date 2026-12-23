@@ -64,7 +64,7 @@ class CallClient:
         self._on_members = on_members
         self._socket: websockets.ClientConnection | None = None
         self._link: SfuLink | None = None
-        self._idle = asyncio.Event()
+        self._idle: asyncio.Future[bool] | None = None
         self.participant: str | None = None
 
     async def join(self) -> None:
@@ -97,11 +97,15 @@ class CallClient:
             raise RuntimeError("Reporting the bridge state needs the call joined first")
         await self._socket.send(f"phone-line:{state}")
 
-    async def report_idle(self) -> None:
-        """Wait for the app to put the call back in the assistant's hands."""
-        self._idle.clear()
-        await self.report_state("idle")
-        await self._idle.wait()
+    async def report_idle(self) -> bool:
+        """Ask the app to return the call when its roster is clear of staff."""
+        idle: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        self._idle = idle
+        try:
+            await self.report_state("idle")
+            return await idle
+        finally:
+            self._idle = None
 
     async def wait_for_media_loss(self) -> None:
         if self._link is None:
@@ -157,7 +161,8 @@ class CallClient:
         elif kind == "members":
             self._on_members([m["member"] for m in message["members"]])
         elif kind == "phone-line:idle":
-            self._idle.set()
+            if self._idle is not None and not self._idle.done():
+                self._idle.set_result(message["idle"] is True)
         elif kind == "speakers":
             return
         elif self._link is None:

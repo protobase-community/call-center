@@ -34,11 +34,20 @@ const readCall = async (id: number) => {
 describe('joining a phone call', () => {
   it('admits the phone line, and refuses anyone outside the call roles', async () => {
     const id = await insertCall('call-roles', 'incoming')
-    expect((await app.open('phone_line', phoneCallSocketPath(id))).status).toBe(admitted)
+    expect((await app.open('phone_line', phoneCallSocketPath(id, 'call-roles'))).status).toBe(admitted)
     for (const role of ['admin', 'customer']) {
       const response = await app.open(role, phoneCallSocketPath(id))
       expect(response.status).toBe(403)
       expect(await response.json()).toMatchObject({ type: expect.stringContaining('function-forbidden') })
+    }
+  })
+
+  it('refuses the phone line when its SIP room does not match the record', async () => {
+    const id = await insertCall('call-room-match', 'incoming')
+    for (const room of [undefined, 'call-somewhere-else']) {
+      const response = await app.open('phone_line', phoneCallSocketPath(id, room))
+      expect(response.status).toBe(403)
+      expect(await response.json()).toMatchObject({ type: expect.stringContaining('caller-room-mismatch') })
     }
   })
 
@@ -53,7 +62,7 @@ describe('joining a phone call', () => {
 
   it('keeps waiting calls in the queue while the caller has no media connection', async () => {
     const id = await insertCall('call-answered', 'waiting')
-    expect((await app.open('phone_line', phoneCallSocketPath(id))).status).toBe(admitted)
+    expect((await app.open('phone_line', phoneCallSocketPath(id, 'call-answered'))).status).toBe(admitted)
     for (const role of ['agent', 'manager']) {
       const response = await app.open(role, phoneCallSocketPath(id))
       expect(response.status).toBe(403)
@@ -78,8 +87,13 @@ describe('joining a phone call', () => {
     const answered = await readCall(id)
     expect(answered).toMatchObject({ status: 'active', answered_at: expect.any(Date) })
     await bridge.onMessage?.('phone-line:idle', socket)
+    expect(await readCall(id)).toEqual(answered)
+    expect(sent).toEqual(['{"type":"phone-line:idle","idle":false}'])
+    members.pop()
+    await bridge.onMessage?.('phone-line:idle', socket)
     expect(await readCall(id)).toEqual({ ...answered, status: 'incoming' })
-    expect(sent).toEqual(['{"type":"phone-line:idle"}'])
+    expect(sent.at(-1)).toEqual('{"type":"phone-line:idle","idle":true}')
+    members.push({ member: 'agent-1' })
     await bridge.onMessage?.('phone-line:staff', socket)
     expect(await readCall(id)).toEqual(answered)
     await bridge.onClose?.(1000, '')

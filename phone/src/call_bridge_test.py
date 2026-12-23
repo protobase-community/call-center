@@ -19,6 +19,10 @@ async def _forever(*_: object) -> None:
     await asyncio.sleep(60)
 
 
+async def _idle() -> bool:
+    return True
+
+
 class _Participant:
     def __init__(self, failures: int = 0) -> None:
         self.failures = failures
@@ -53,7 +57,7 @@ async def _settle() -> None:
 
 
 def _watch_staff(bridge: CallBridge) -> asyncio.Task[None]:
-    client = SimpleNamespace(report_state=_nothing, report_idle=_nothing)
+    client = SimpleNamespace(report_state=_nothing, report_idle=_idle)
     bridge._ready.set()
     return asyncio.create_task(bridge._mark_staff(client))  # type: ignore[arg-type]
 
@@ -136,21 +140,25 @@ async def test_a_terminal_peer_state_ends_the_bridge_with_signaling_open(
         await asyncio.wait_for(running, 2)
 
 
-async def test_a_stalled_leave_ends_the_bridge_at_the_deadline(monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.parametrize("transition", ["arrival", "departure"])
+async def test_a_stalled_handoff_ends_the_bridge_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch, transition: str
+):
     _mock_playout(monkeypatch)
-    monkeypatch.setattr("call_bridge.STAFF_LEAVE_TIMEOUT", 0.1)
+    monkeypatch.setattr("call_bridge.STAFF_HANDOFF_TIMEOUT", 0.1)
     monkeypatch.setattr("call_bridge.STAFF_RETRY", 0.01)
-    participant = _Participant()
+    participant = _Participant(failures=100 if transition == "arrival" else 0)
     bridge = _bridge(participant)
     client = SimpleNamespace(
         run=_forever, publish=_nothing, wait_for_media_loss=_forever, report_state=_nothing
     )
     bridge._on_members(["caller", "user-7"])
     running = asyncio.create_task(bridge.bridge(client))  # type: ignore[arg-type]
-    await asyncio.wait_for(participant.recorded.wait(), 1)
-    await _settle()
-    participant.failures = 100
-    bridge._on_members(["caller"])
-    with pytest.raises(CallLeft, match="staff departure could not be confirmed"):
+    if transition == "departure":
+        await asyncio.wait_for(participant.recorded.wait(), 1)
+        await _settle()
+        participant.failures = 100
+        bridge._on_members(["caller"])
+    with pytest.raises(CallLeft, match=f"staff {transition} could not be confirmed"):
         await asyncio.wait_for(running, 2)
     assert bridge._to_call.muted and bridge._from_call.muted

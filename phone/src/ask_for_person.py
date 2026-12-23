@@ -48,4 +48,4 @@ def ask_for_person_tool(call_center: CallCenter, queue: HoldQueue) -> llm.Functi
         queue.start()
         return ToolResult(tool_result(changed={"call": "waiting"}), reply_required=False)
 
-    return function_tool(ask_for_person, description=_DESCRIPTION)
+    return function_tool(ask_for_person, description=_DESCRIPTION, on_duplicate="reject")
