@@ -15,7 +15,7 @@ than in this app, belongs in [Protobase's issues](https://github.com/PrototeamHQ
 2. Set it up as the [README](README.md#run-it-locally) says:
 
    ```sh
-   bun add --global @protobase/cli@^0.172.6 typescript@^7.0.2
+   bun add --global @protobase/cli@^0.172.0 typescript@^7.0.2
    bun install
    bun run db:up
    bun run db:migrate

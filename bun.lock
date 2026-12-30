@@ -5,7 +5,7 @@
     "": {
       "name": "starter",
       "devDependencies": {
-        "@protobase/types": "^0.172.6",
+        "@protobase/types": "^0.172.0",
         "playwright": "^1.63.0",
         "vitest": "^5.0.3",
       },
@@ -20,7 +20,7 @@
 
     "@oxc-project/types": ["@oxc-project/types@0.164.0", "", {}, "sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g=="],
 
-    "@protobase/types": ["@protobase/types@0.172.6", "", {}, "sha512-QgX8MjAd8inGHpZiRHXxxM5CrSBxm0ObMV9SKKaedWwMlu8UhEGqmu9TMmGjFe25kAyVs8Ov7GLn/PnNoQ1Mhg=="],
+    "@protobase/types": ["@protobase/types@0.172.0", "", {}, "sha512-j9fg6oxo9+hzFgNb+D8vda/W+NHrwapuucPcQFn66wRUvQVEQ6mOsI+rXtJQqcAdqLU2kb0KUg8LFTpugv6YxQ=="],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.6.0", "", { "os": "android", "cpu": "arm" }, "sha512-YMjMgmqf/nk+tzo2uKPmggduG4Ep9PU55Q9neFpo1b22ptLEl0+Ojww4pPh9uFaI7En7ylfX/RUh9WU6RBGq6w=="],
 
