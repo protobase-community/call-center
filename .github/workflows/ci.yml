@@ -33,7 +33,7 @@ jobs:
         run: >-
           docker run -d --name app --network host --user root --env-file .env
           -v "$PWD:/workspace/app" -w /workspace/app --entrypoint sleep
-          ghcr.io/prototeamhq/protobase-dev:0.173.1 infinity
+          ghcr.io/prototeamhq/protobase-dev:0.172.0 infinity
       - run: docker exec app bun install --frozen-lockfile
       - run: docker exec app bun run typecheck
       - run: docker exec app bun run test

@@ -54,7 +54,7 @@ run every app; the app itself installs only its own libraries and test tools, an
 editor and `tsc` their types.
 
 ```sh
-bun add --global @protobase/cli@^0.173.1 typescript@^7.0.2
+bun add --global @protobase/cli@^0.172.0 typescript@^7.0.2
 bun install
 bun run db:up                     # Postgres 18 in Docker on port 55432; creates .env from .env.example
 bun run db:migrate
@@ -73,7 +73,7 @@ installing them. After `bun run db:up`, on Linux or with Docker's host networkin
 ```sh
 docker run --rm -it --network host --env-file .env --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e BUN_INSTALL_CACHE_DIR=/tmp/bun-cache -v "$PWD:/workspace/app" -w /workspace/app \
-  ghcr.io/prototeamhq/protobase-dev:0.173.1 bash
+  ghcr.io/prototeamhq/protobase-dev:0.172.0 bash
 ```
 
 In that shell, run `bun install` first, which installs the test tools for the image's Linux, then `bun run test` or any
@@ -241,7 +241,7 @@ GitHub repository**. Protobase keeps the app in sync with the repository and dep
 `config/<name>/data.ts` and its screens in `config/<name>/ui.ts`, all exported from `config/index.ts`, and
 `protobase dev` and `protobase serve` serve the API and the app from them.
 
-- Tested with Protobase **0.173.1**, and CI runs in the dev image of that release. The framework's code comes from the
+- Tested with Protobase **0.172.0**, and CI runs in the dev image of that release. The framework's code comes from the
   `protobase` command that runs the app, so a newer one within the range of `@protobase/types` in `package.json`
   updates the app with no change to its files. `tsconfig.json` extends the one in `@protobase/types`, and
   `protobase types` adds the app's own resource names. To move a copy of your own outside the range, install the new
