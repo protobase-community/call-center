@@ -3,7 +3,6 @@ caller's digits from the model, the transcript and every log line."""
 
 import json
 import logging
-import re
 
 import pytest
 from livekit import rtc
@@ -127,17 +126,18 @@ async def test_pin_entry_keeps_the_digits_from_the_model_transcript_and_logs(
     paths = [(r["path"].split("/")[-1], r["status"]) for r in stand_in.requests()]
     assert paths == [("calls", 201), ("verify", 200), ("verify", 200), ("tickets", 201)]
 
-    seen_by_model = [json.dumps(request.to_dict()) for request in call.model.requests]
-    transcript = json.dumps(call.session.history.to_dict())
+    # without the metrics, whose timings can hold the same digits by chance: 0.00012747100001320177
+    seen_by_model = [
+        json.dumps(request.to_dict(exclude_metrics=True)) for request in call.model.requests
+    ]
+    transcript = json.dumps(call.session.history.to_dict(exclude_metrics=True))
     assert '{\\"verified\\": false}' in transcript
     assert '{\\"verified\\": true}' in transcript
     # the session logs at debug level meanwhile, so the check below reads real log lines
     assert len(caplog.records) > 0
     for text in [*seen_by_model, transcript, caplog.text]:
-        # a timing such as 0.00012747100001320177 can hold the same digits by chance
-        without_timings = re.sub(r"\d+\.\d+", "", text)
         for digits in (CUSTOMER_NUMBER, WRONG_PIN, PIN):
-            assert digits not in without_timings
+            assert digits not in text
 
 
 async def test_asks_for_no_pin_once_verified(stand_in: StandIn):
