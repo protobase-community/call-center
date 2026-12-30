@@ -1,7 +1,8 @@
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { loadProjectAuth } from '@protobase/cli/auth'
-import { configExports, createAdmin } from '@protobase/server'
+import { createAdmin } from '@protobase/server'
+import { configExports } from '@protobase/server/config-exports'
 import { projectFunctions } from '../tests/project-functions'
 import * as config from './index'
 
@@ -27,22 +28,21 @@ describe('the app', () => {
     const auth = await loadProjectAuth(root)
     const { resources, views, pages, dialogs, userMenu, bottomBars, subscriptions } = configExports(config)
     const functions = await projectFunctions()
-    const build = () =>
-      createAdmin({
-        resources,
-        views,
-        pages,
-        dialogs,
-        functions,
-        ...(userMenu && { userMenu }),
-        bottomBars,
-        subscriptions,
-        db: {} as never,
-        authenticate: () => {
-          throw new Error('No requests in this test')
-        },
-        auth,
-      })
-    expect(build).not.toThrow()
+    const admin = await createAdmin({
+      resources,
+      views,
+      pages,
+      dialogs,
+      functions,
+      ...(userMenu && { userMenu }),
+      bottomBars,
+      subscriptions,
+      db: {} as never,
+      authenticate: () => {
+        throw new Error('No requests in this test')
+      },
+      auth,
+    })
+    expect(admin).toBeDefined()
   }, 60_000)
 })
