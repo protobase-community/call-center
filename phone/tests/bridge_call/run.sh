@@ -6,7 +6,7 @@
 #      assistant has the caller, say their line, hear the caller's, and leave; the assistant comes
 #      back. 4. wrong-password: the bridge's sign-in is refused once and it gives up on the call.
 # usage: phone/tests/bridge_call/run.sh [--scripted]
-#   Run bun install first. Install Chromium with
+#   Install the protobase command globally and run bun install first. Install Chromium with
 #   `bunx playwright install chromium`. Use --scripted to use prerecorded assistant audio
 #   and scripted hold and handoff, or set the voice model key in phone/.env or the environment.
 # It serves a built app on port 5173 with its own database and phone stack. Stop your own
@@ -22,6 +22,10 @@ echo "writing to $out"
 export SIP_CALL_OUT=$out
 cd "$phone"
 rm -f "${out:?}"/hold* "${out:?}"/staff-first* "${out:?}"/wrong-password* "${out:?}/sessions.txt"
+# The driver imports postgres, which the global protobase command has beside it.
+protobase=$(bun -e 'console.log(require("node:fs").realpathSync(Bun.which("protobase")))')
+NODE_PATH=$(cd "$(dirname "$protobase")/../../.." && pwd -P)
+export NODE_PATH
 run_id=$(openssl rand -hex 6)
 project="bridge-test-$run_id"
 compose=(docker compose --project-name "$project" -f compose.yaml)
@@ -101,7 +105,7 @@ create "$PHONE_LINE_EMAIL" phone_line "$PHONE_LINE_PASSWORD"
 (cd "$root" && PORT=5173 PROTOBASE_HOST=127.0.0.1 PROTOBASE_URL=$APP_URL \
   LIVEKIT_URL=ws://127.0.0.1:7880 LIVEKIT_API_KEY=$LIVEKIT_API_KEY \
   LIVEKIT_API_SECRET=$LIVEKIT_API_SECRET PHONE_LINE_SECRET=$PHONE_LINE_SECRET \
-  exec bun "$root/node_modules/.bin/protobase" serve "$out/app" >"$out/app.log" 2>&1) &
+  exec bun "$protobase" serve "$out/app" >"$out/app.log" 2>&1) &
 app=$!
 for _ in $(seq 60); do
   curl -sf -o /dev/null "$APP_URL/" && break
@@ -110,7 +114,9 @@ for _ in $(seq 60); do
 done
 curl -sf -o /dev/null "$APP_URL/" || { echo "the app did not start, see $out/app.log" >&2; exit 1; }
 export STAFF_PAGE="$out/staff-page.js" CLIPS_DIR="$phone/tests/sip_call"
-bun build "$phone/tests/bridge_call/staff-page.ts" --target browser --format esm --outfile "$STAFF_PAGE" >/dev/null
+# The page imports @protobase/client, which the dev image has one folder above the app.
+docker run --rm -v "$root:/workspace/app:ro" -w /workspace/app ghcr.io/prototeamhq/protobase-dev:0.172.0 \
+  bun build phone/tests/bridge_call/staff-page.ts --target browser --format esm >"$STAFF_PAGE"
 
 "${compose[@]}" --profile test build agent bridge sip-setup sip-call
 "${compose[@]}" up -d

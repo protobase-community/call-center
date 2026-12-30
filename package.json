@@ -24,26 +24,9 @@
     "serve": "protobase build && protobase serve dist",
     "dev": "protobase dev --port 5173"
   },
-  "dependencies": {
-    "better-auth": "^1.7.12",
-    "jose": "^6.2.12",
-    "kysely": "^0.29.6",
-    "pg": "^8.23.1",
-    "postgres": "^3.4.9",
-    "react": "^19.3.0"
-  },
   "devDependencies": {
-    "@protobase/cli": "^0.158.0",
-    "@protobase/config": "^0.158.0",
-    "@protobase/layout": "^0.158.0",
-    "@protobase/schema": "^0.158.0",
-    "@protobase/server": "^0.158.0",
-    "@protobase/ui": "^0.158.0",
-    "@types/node": "^22.20.5",
-    "@types/pg": "^8.23.1",
-    "@types/react": "^19.3.0",
+    "@protobase/types": "^0.172.0",
     "playwright": "^1.63.0",
-    "typescript": "^6.0.3",
     "vitest": "^5.0.3"
   }
 }
