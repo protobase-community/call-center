@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { defineFunction, getRecordTool, listRecordsTool, readJson, type ToolContext } from '@protobase/server'
+import { defineFunction, readJson, type ToolContext } from '@protobase/server'
+import { getRecordTool, listRecordsTool } from '@protobase/server/tools'
 import { startApp } from './app'
 
 // No role reads a support PIN's hash: not in a list, a record or a read of the MCP endpoint's tools. The MCP tools run
