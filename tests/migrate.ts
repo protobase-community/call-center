@@ -6,8 +6,7 @@ import { promisify } from 'node:util'
 // with `protobase migrate`, as `bun run db:migrate` and the platform do.
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const cli = fileURLToPath(new URL('../node_modules/.bin/protobase', import.meta.url))
 
 export const migrate = async (url: string) => {
-  await promisify(execFile)(cli, ['migrate', url], { cwd: root })
+  await promisify(execFile)('protobase', ['migrate', url], { cwd: root })
 }

@@ -15,10 +15,13 @@ than in this app, belongs in [Protobase's issues](https://github.com/PrototeamHQ
 2. Set it up as the [README](README.md#run-it-locally) says:
 
    ```sh
+   bun add --global @protobase/cli@^0.172.0 typescript@^7.0.2
    bun install
    bun run db:up
    bun run db:migrate
    ```
+
+   The tests run in the Protobase dev image, as the README shows.
 
 3. Make your change. A change to the app's own schema is a new migration in `db/migrations/`, numbered after the last one;
    never edit one that exists. [AGENTS.md](AGENTS.md) has the rules this app follows.
