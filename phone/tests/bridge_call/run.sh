@@ -115,7 +115,7 @@ done
 curl -sf -o /dev/null "$APP_URL/" || { echo "the app did not start, see $out/app.log" >&2; exit 1; }
 export STAFF_PAGE="$out/staff-page.js" CLIPS_DIR="$phone/tests/sip_call"
 # The page imports @protobase/client, which the dev image has one folder above the app.
-docker run --rm -v "$root:/workspace/app:ro" -w /workspace/app ghcr.io/prototeamhq/protobase-dev:0.172.0 \
+docker run --rm -v "$root:/workspace/app:ro" -w /workspace/app ghcr.io/prototeamhq/protobase-dev:0.172.6 \
   bun build phone/tests/bridge_call/staff-page.ts --target browser --format esm >"$STAFF_PAGE"
 
 "${compose[@]}" --profile test build agent bridge sip-setup sip-call
