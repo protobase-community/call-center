@@ -25,7 +25,7 @@
     "dev": "protobase dev --port 5173"
   },
   "devDependencies": {
-    "@protobase/types": "^0.172.0",
+    "@protobase/types": "^0.172.6",
     "playwright": "^1.63.0",
     "vitest": "^5.0.3"
   }
