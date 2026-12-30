@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { configExports } from '@protobase/server'
+import { configExports } from '@protobase/server/config-exports'
 import * as config from '../config'
 
 // Runs `protobase doctor` against DATABASE_URL: the check Protobase Cloud runs before it deploys a change, such as an

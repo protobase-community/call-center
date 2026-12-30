@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { Kysely, PostgresDialect } from 'kysely'
 import pg from 'pg'
-import { configExports, createAdmin, type FunctionSource } from '@protobase/server'
+import { createAdmin, type FunctionSource } from '@protobase/server'
+import { configExports } from '@protobase/server/config-exports'
 import * as config from '../config'
 import { roles } from '../config/roles'
 import { connect, databaseUrl } from '../db/connection'
@@ -31,7 +32,7 @@ export const startApp = async ({ functions = {} }: { functions?: Record<string, 
   const pool = new pg.Pool({ connectionString: databaseOf(name) })
   const db = new Kysely<any>({ dialect: new PostgresDialect({ pool }) })
   const { resources, views, dialogs } = configExports(config)
-  const admin = createAdmin({
+  const admin = await createAdmin({
     resources,
     views,
     dialogs,
