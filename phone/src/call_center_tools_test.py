@@ -3,6 +3,7 @@ caller's digits from the model, the transcript and every log line."""
 
 import json
 import logging
+import re
 
 import pytest
 from livekit import rtc
@@ -133,8 +134,10 @@ async def test_pin_entry_keeps_the_digits_from_the_model_transcript_and_logs(
     # the session logs at debug level meanwhile, so the check below reads real log lines
     assert len(caplog.records) > 0
     for text in [*seen_by_model, transcript, caplog.text]:
+        # a timing such as 0.00012747100001320177 can hold the same digits by chance
+        without_timings = re.sub(r"\d+\.\d+", "", text)
         for digits in (CUSTOMER_NUMBER, WRONG_PIN, PIN):
-            assert digits not in text
+            assert digits not in without_timings
 
 
 async def test_asks_for_no_pin_once_verified(stand_in: StandIn):
